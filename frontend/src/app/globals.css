@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --obsidian: #080810;
+  --onyx: #0D0D1A;
+  --graphite: #1E1E3A;
+  --panel: #111128;
+  --gold: #C9A84C;
+  --gold-light: #F0D98C;
+  --purple: #A78BFA;
+  --cyan: #00D4FF;
+  --green: #34D399;
+  --red: #EF4444;
+  --text-primary: #E8E8F0;
+  --text-muted: #9090A8;
+}
+
+body {
+  background: var(--obsidian);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+}
+
+/* Lab editor keyword highlights */
+.lab-editor mark {
+  background: #c9a84c20;
+  border-bottom: 1px solid #c9a84c;
+  padding: 0;
+}
+
+.lab-editor:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-muted);
+}

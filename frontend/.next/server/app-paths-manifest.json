@@ -1,0 +1,7 @@
+{
+  "/page": "app/page.js",
+  "/app/page": "app/app/page.js",
+  "/app/new/page": "app/app/new/page.js",
+  "/app/tasks/page": "app/app/tasks/page.js",
+  "/app/market/page": "app/app/market/page.js"
+}
