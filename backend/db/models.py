@@ -12,6 +12,7 @@ class User(Base):
     name = Column(String)
     plan = Column(String, default="free")
     clerk_id = Column(String, unique=True, index=True)
+    is_admin = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
     resumes = relationship("Resume", back_populates="user")
@@ -37,10 +38,15 @@ class Analysis(Base):
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"))
     resume_id = Column(UUID(as_uuid=True), ForeignKey("resumes.id"))
     job_description = Column(Text)
+    target_company = Column(String)
+    target_role = Column(String)
     industry = Column(String)
-    agent_a_output = Column(JSONB)
-    agent_b_output = Column(JSONB)
-    agent_c_output = Column(JSONB)
+    agent_a_output = Column(JSONB)  # Extractor
+    agent_scout_output = Column(JSONB)
+    agent_critic_output = Column(JSONB)
+    agent_mentor_output = Column(JSONB) 
+    agent_alchemist_output = Column(JSONB)
+    match_score = Column(Integer)  # New field for Pydantic
     ats_score = Column(Integer)
     keyword_score = Column(Integer)
     format_score = Column(Integer)

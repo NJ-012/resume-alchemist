@@ -27,6 +27,8 @@ export const metadata: Metadata = {
     description: "Advanced full-stack resume optimizing agent.",
 };
 
+import { AuthProvider } from "@/providers/AuthProvider";
+
 export default function RootLayout({
     children,
 }: Readonly<{
@@ -43,7 +45,9 @@ export default function RootLayout({
                         error: { style: { border: '1px solid #EF4444' } }
                     }}
                 />
-                {children}
+                <AuthProvider>
+                    {children}
+                </AuthProvider>
             </body>
         </html>
     );

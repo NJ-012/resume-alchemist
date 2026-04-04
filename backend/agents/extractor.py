@@ -1,7 +1,6 @@
 import os
 import json
-from google import genai
-from google.genai import types
+import google.generativeai as genai
 
 SYSTEM_PROMPT = """
 You are Agent A of the Resume Alchemist system — a precision resume parser. Your ONLY job is to extract structured data from raw resume text. Return ONLY valid JSON with no markdown, no backticks, no preamble.
@@ -31,19 +30,18 @@ RESUME TEXT:
 
 class ExtractorAgent:
     def __init__(self):
-        self.client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+        self.model = genai.GenerativeModel(
+            'gemini-1.5-pro',
+            generation_config=genai.types.GenerationConfig(
+                response_mime_type='application/json',
+                system_instruction=SYSTEM_PROMPT
+            )
+        )
 
     async def run(self, raw_text: str) -> dict:
         prompt = USER_PROMPT_TEMPLATE.format(raw_text=raw_text)
         
-        response = await self.client.aio.models.generate_content(
-            model="gemini-2.5-pro",
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,
-                response_mime_type="application/json"
-            )
-        )
+        response = await self.model.generate_content(prompt)
         
         try:
             return json.loads(response.text)

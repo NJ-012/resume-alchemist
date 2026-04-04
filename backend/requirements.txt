@@ -1,7 +1,7 @@
 fastapi
 uvicorn
 python-multipart
-google-genai
+google-generativeai
 pymupdf
 python-docx
 weasyprint
@@ -14,3 +14,4 @@ asyncpg
 pydantic
 alembic
 python-jose
+asgiref

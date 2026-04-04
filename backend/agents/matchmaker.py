@@ -1,7 +1,6 @@
 import os
 import json
-from google import genai
-from google.genai import types
+import google.generativeai as genai
 
 SYSTEM_PROMPT = """
 You are Agent B of the Resume Alchemist system — a precision career gap analyzer with deep knowledge of hiring patterns and ATS systems. Be honest and specific. The candidate's success depends on accuracy, not flattery. Return ONLY valid JSON.
@@ -58,9 +57,15 @@ INDUSTRY CONTEXT FROM RAG:
 Perform deep gap analysis. Provide 4-6 bullet_rewrites for the weakest bullets. Be specific about why each missing keyword matters for THIS exact role.
 """
 
-class MatchmakerAgent:
+class CriticAgent:
     def __init__(self):
-        self.client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+        self.model = genai.GenerativeModel(
+            'gemini-1.5-pro',
+            generation_config=genai.types.GenerationConfig(
+                response_mime_type='application/json',
+            ),
+            system_instruction=SYSTEM_PROMPT
+        )
 
     async def run(self, resume: dict, job_description: str, rag_context: str) -> dict:
         prompt = USER_PROMPT_TEMPLATE.format(
@@ -69,14 +74,7 @@ class MatchmakerAgent:
             rag_context=rag_context
         )
         
-        response = await self.client.aio.models.generate_content(
-            model="gemini-2.5-pro",
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,
-                response_mime_type="application/json"
-            )
-        )
+        response = await self.model.generate_content(prompt)
         
         try:
             return json.loads(response.text)

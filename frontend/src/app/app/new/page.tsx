@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { GoldButton } from "@/components/ui/GoldButton";
+import { useAuth } from "@/providers/AuthProvider";
 
 const INDUSTRIES = [
     { id: "full-stack", label: "Full-Stack Dev", icon: "⚡", color: "#00D4FF" },
@@ -17,10 +18,13 @@ export default function NewAnalysisWizard() {
     const [step, setStep] = useState(1);
     const [file, setFile] = useState<File | null>(null);
     const [resumeText, setResumeText] = useState("");
-    const [jobDescription, setJobDescription] = useState("");
+    const [targetRole, setTargetRole] = useState("");
+    const [targetCompany, setTargetCompany] = useState("");
+    const [jobReqs, setJobReqs] = useState("");
     const [industry, setIndustry] = useState("");
     const [isHovering, setIsHovering] = useState(false);
     const [isUploading, setIsUploading] = useState(false);
+    const { user } = useAuth();
 
     // Helper functions for drag and drop
     const onDragOver = (e: React.DragEvent) => {
@@ -40,13 +44,42 @@ export default function NewAnalysisWizard() {
     };
 
     const handleTransmutation = async () => {
+        if (!user) return;
         setIsUploading(true);
-        // In real app, we would POST to /api/upload then /api/analyze here
-        // For now simulate delay and redirect
-        setTimeout(() => {
+        try {
+            let resumeId = "mock_resume_id";
+            if (file) {
+                const formData = new FormData();
+                formData.append('file', file);
+                formData.append('user_id', user.id);
+                const res = await fetch('http://localhost:8000/api/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await res.json();
+                resumeId = data.resume_id;
+            }
+
+            const analyzeRes = await fetch('http://localhost:8000/api/analyze', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    resume_id: resumeId,
+                    target_role: targetRole,
+                    target_company: targetCompany.trim() || undefined,
+                    job_description_reqs: jobReqs.trim() || undefined,
+                    industry: industry,
+                    user_id: user.id
+                })
+            });
+            const analyzeData = await analyzeRes.json();
+            
+            // Redirect to the checklist view for this analysis
+            router.push(`/app/analyze/${analyzeData.analysis_id}`);
+        } catch (e) {
+            console.error(e);
             setIsUploading(false);
-            router.push("/app");
-        }, 2000);
+        }
     };
 
     return (
@@ -121,19 +154,39 @@ export default function NewAnalysisWizard() {
 
             {step === 2 && (
                 <div className="space-y-6 animate-in fade-in slide-in-from-right-8 duration-500">
-                    <h2 className="text-2xl font-bold text-white mb-2">Target Job Description</h2>
-                    <p className="text-[var(--text-muted)] mb-6">Paste the exact job description you want to target to calibrate the Alchemist engines.</p>
+                    <h2 className="text-2xl font-bold text-white mb-2">Target Your Path</h2>
+                    <p className="text-[var(--text-muted)] mb-6">Tell the Alchemist exactly what you are applying for.</p>
 
-                    <div className="relative">
-                        <textarea
-                            value={jobDescription}
-                            onChange={(e) => setJobDescription(e.target.value)}
-                            placeholder="Paste the full job description here..."
-                            className="w-full h-80 bg-[var(--panel)] border border-[var(--graphite)] rounded-[12px] p-6 text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:border-[var(--gold)] focus:ring-1 focus:ring-[var(--gold)] outline-none transition-all font-body text-lg leading-relaxed"
-                        />
-                        <span className="absolute bottom-4 right-4 text-xs font-mono text-[var(--text-muted)]">
-                            {jobDescription.length} / 10000
-                        </span>
+                    <div className="space-y-4">
+                        <div>
+                            <label className="block text-sm text-[var(--gold)] mb-1 font-bold">Target Job Role *</label>
+                            <input
+                                type="text"
+                                value={targetRole}
+                                onChange={(e) => setTargetRole(e.target.value)}
+                                placeholder="e.g. Senior Next.js Developer"
+                                className="w-full bg-[var(--panel)] border border-[var(--graphite)] rounded-[12px] p-4 text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:border-[var(--gold)] focus:ring-1 focus:ring-[var(--gold)] outline-none transition-all font-body text-lg"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-sm text-[var(--text-muted)] mb-1 font-bold">Target Company <span className="opacity-50 italic font-normal">(Optional)</span></label>
+                            <input
+                                type="text"
+                                value={targetCompany}
+                                onChange={(e) => setTargetCompany(e.target.value)}
+                                placeholder="e.g. Google, Vercel"
+                                className="w-full bg-[var(--panel)] border border-[var(--graphite)] rounded-[12px] p-4 text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:border-[var(--gold)] focus:ring-1 focus:ring-[var(--gold)] outline-none transition-all font-body text-lg"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-sm text-[var(--text-muted)] mb-1 font-bold">Custom Requirements <span className="opacity-50 italic font-normal">(Optional)</span></label>
+                            <textarea
+                                value={jobReqs}
+                                onChange={(e) => setJobReqs(e.target.value)}
+                                placeholder="Paste specific requirements or JD highlights here..."
+                                className="w-full h-32 bg-[var(--panel)] border border-[var(--graphite)] rounded-[12px] p-4 text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:border-[var(--gold)] focus:ring-1 focus:ring-[var(--gold)] outline-none transition-all font-body"
+                            />
+                        </div>
                     </div>
 
                     <div className="flex justify-between pt-4">
@@ -144,7 +197,7 @@ export default function NewAnalysisWizard() {
                             ← Back
                         </button>
                         <GoldButton
-                            disabled={jobDescription.trim().length < 50}
+                            disabled={targetRole.trim().length < 3}
                             onClick={() => setStep(3)}
                         >
                             Continue →

@@ -1,7 +1,6 @@
 import os
 import json
-from google import genai
-from google.genai import types
+import google.generativeai as genai
 
 SYSTEM_PROMPT = """
 You are Agent C of the Resume Alchemist system — an elite resume writer who has placed 10,000+ candidates at top companies. You write resumes that pass ATS robots AND captivate human recruiters.
@@ -53,9 +52,15 @@ JOB DESCRIPTION:
 Rewrite the entire resume. Use Agent B's bullet_rewrites. Inject all missing_critical keywords. Generate both ATS and human versions.
 """
 
-class DesignerAgent:
+class AlchemistAgent:
     def __init__(self):
-        self.client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+        self.model = genai.GenerativeModel(
+            'gemini-1.5-pro',
+            generation_config=genai.types.GenerationConfig(
+                response_mime_type='application/json',
+            ),
+            system_instruction=SYSTEM_PROMPT
+        )
 
     async def run(self, resume: dict, gap_analysis: dict, job_description: str) -> dict:
         prompt = USER_PROMPT_TEMPLATE.format(
@@ -64,14 +69,7 @@ class DesignerAgent:
             job_description=job_description
         )
         
-        response = await self.client.aio.models.generate_content(
-            model="gemini-2.5-pro",
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,
-                response_mime_type="application/json"
-            )
-        )
+        response = await self.model.generate_content(prompt)
         
         try:
             return json.loads(response.text)

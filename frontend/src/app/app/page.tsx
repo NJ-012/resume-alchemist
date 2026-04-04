@@ -5,13 +5,39 @@ import * as d3 from "d3";
 import { Card } from "@/components/ui/Card";
 import { ScoreRing } from "@/components/ui/ScoreRing";
 import { GoldButton } from "@/components/ui/GoldButton";
+import { useAuth } from "@/providers/AuthProvider";
 
 export default function DashboardPage() {
-    // Mock implementations for the layout representation
-    const mockAnalyses = [
-        { id: "1", target: "Senior React Developer - Google", date: "Oct 24, 2026", score: 85, status: "Done" },
-        { id: "2", target: "Frontend Engineer - Meta", date: "Oct 23, 2026", score: 0, status: "Running" },
-    ];
+    const { user } = useAuth();
+    const [analyses, setAnalyses] = useState<any[]>([]);
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+        if (!user) return;
+        const fetchAnalyses = async () => {
+            try {
+                const res = await fetch(`http://localhost:8000/api/users/${user.id}/analyses`);
+                if (res.ok) {
+                    const data = await res.json();
+                    setAnalyses(data.analyses || []);
+                }
+            } catch (err) {
+                console.error("Failed to fetch analyses", err);
+            } finally {
+                setLoading(false);
+            }
+        };
+        fetchAnalyses();
+    }, [user]);
+
+    // Map to layout representation
+    const mappedAnalyses = analyses.map(a => ({
+        id: a.id,
+        target: `${a.target_role || 'Role'} - ${a.target_company || 'Any'}`,
+        date: new Date(a.created_at).toLocaleDateString(),
+        score: a.scores?.ats || a.scores?.overall || 0,
+        status: a.status === 'queued' ? 'Queued' : a.status === 'completed' ? 'Done' : 'Running'
+    }));
 
     const getStatusBadge = (status: string) => {
         switch (status) {
@@ -29,7 +55,7 @@ export default function DashboardPage() {
         // Draw Line Chart
         if (!chartRef.current) return;
 
-        const finished = mockAnalyses.filter(a => a.status === "Done");
+        const finished = mappedAnalyses.filter((a: any) => a.status === "Done");
         d3.select(chartRef.current).selectAll("*").remove();
 
         if (finished.length < 2) {
@@ -139,13 +165,15 @@ export default function DashboardPage() {
             .duration(300)
             .style("opacity", 1);
 
-    }, [mockAnalyses]);
+    }, [mappedAnalyses]);
+
+    if (loading) return <div className="p-8 text-center text-white">Loading alchemical records...</div>;
 
     return (
         <div className="p-8 max-w-7xl mx-auto space-y-8">
             {/* Header */}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                <h1 className="font-display text-4xl font-bold text-white">Your Lab</h1>
+                <h1 className="font-display text-4xl font-bold text-white">Welcome, {user?.fullName || 'Alchemist'}</h1>
                 <Link href="/app/new">
                     <GoldButton>+ New Analysis</GoldButton>
                 </Link>
@@ -155,19 +183,23 @@ export default function DashboardPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                 <Card accentColor="var(--gold)">
                     <p className="text-[var(--text-muted)] text-sm mb-1 mt-2">Total Analyses</p>
-                    <p className="text-3xl font-mono font-bold text-white">12</p>
+                    <p className="text-3xl font-mono font-bold text-white">{mappedAnalyses.length}</p>
                 </Card>
                 <Card accentColor="var(--purple)">
                     <p className="text-[var(--text-muted)] text-sm mb-1 mt-2">Average ATS Score</p>
-                    <p className="text-3xl font-mono font-bold text-white">78%</p>
+                    <p className="text-3xl font-mono font-bold text-white">
+                        {mappedAnalyses.length > 0 ? Math.round(mappedAnalyses.reduce((sum, a) => sum + a.score, 0) / mappedAnalyses.length) : 0}%
+                    </p>
                 </Card>
                 <Card accentColor="var(--green)">
-                    <p className="text-[var(--text-muted)] text-sm mb-1 mt-2">Tasks Completed</p>
-                    <p className="text-3xl font-mono font-bold text-white">45</p>
+                    <p className="text-[var(--text-muted)] text-sm mb-1 mt-2">Roles Checked</p>
+                    <p className="text-3xl font-mono font-bold text-white">{mappedAnalyses.length}</p>
                 </Card>
                 <Card accentColor="var(--cyan)">
                     <p className="text-[var(--text-muted)] text-sm mb-1 mt-2">Best Score</p>
-                    <p className="text-3xl font-mono font-bold text-[var(--gold-light)]">96%</p>
+                    <p className="text-3xl font-mono font-bold text-[var(--gold-light)]">
+                        {mappedAnalyses.length > 0 ? Math.max(...mappedAnalyses.map(a => a.score)) : 0}%
+                    </p>
                 </Card>
             </div>
 
@@ -175,7 +207,7 @@ export default function DashboardPage() {
             <Card className="p-6">
                 <h3 className="w-full text-left font-display font-bold text-xl mb-4 text-white">ATS Score History</h3>
                 <div className="relative w-full">
-                    {mockAnalyses.filter(a => a.status === 'Done').length < 2 ? (
+                    {mappedAnalyses.filter(a => a.status === 'Done').length < 2 ? (
                         <div className="flex flex-col items-center justify-center p-12 text-[var(--text-muted)] border border-dashed border-[var(--graphite)] rounded-[12px]">
                             <span className="text-2xl mb-2">📈</span>
                             <p className="text-sm">Complete at least 2 analyses to unlock historical tracking.</p>
@@ -189,24 +221,26 @@ export default function DashboardPage() {
             {/* Analyses Grid */}
             <h2 className="font-display text-2xl font-bold text-white pt-4">Recent Transmutations</h2>
 
-            {mockAnalyses.length > 0 ? (
+            {mappedAnalyses.length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {mockAnalyses.map((item) => (
+                    {mappedAnalyses.map((item) => (
                         <Card key={item.id} className="cursor-pointer hover:border-[var(--text-muted)] transition-colors">
-                            <div className="flex justify-between items-start mb-6">
-                                <div>
-                                    <h3 className="font-semibold text-lg text-white mb-1 line-clamp-2">{item.target}</h3>
-                                    <p className="text-sm text-[var(--text-muted)]">{item.date}</p>
+                            <Link href={`/app/analyze/${item.id}`} className="block">
+                                <div className="flex justify-between items-start mb-6">
+                                    <div>
+                                        <h3 className="font-semibold text-lg text-white mb-1 line-clamp-2">{item.target}</h3>
+                                        <p className="text-sm text-[var(--text-muted)]">{item.date}</p>
+                                    </div>
+                                    <div>{getStatusBadge(item.status)}</div>
                                 </div>
-                                <div>{getStatusBadge(item.status)}</div>
-                            </div>
-                            <div className="flex justify-center mt-4">
-                                <ScoreRing
-                                    value={item.score}
-                                    label="ATS Match"
-                                    color={item.status === 'Running' ? 'var(--text-muted)' : 'var(--gold)'}
-                                />
-                            </div>
+                                <div className="flex justify-center mt-4">
+                                    <ScoreRing
+                                        value={item.score}
+                                        label="ATS Match"
+                                        color={item.status === 'Running' ? 'var(--text-muted)' : 'var(--gold)'}
+                                    />
+                                </div>
+                            </Link>
                         </Card>
                     ))}
                 </div>

@@ -26,15 +26,10 @@
       "static/chunks/main-app.js",
       "static/chunks/app/app/new/page.js"
     ],
-    "/app/tasks/page": [
+    "/_not-found/page": [
       "static/chunks/webpack.js",
       "static/chunks/main-app.js",
-      "static/chunks/app/app/tasks/page.js"
-    ],
-    "/app/market/page": [
-      "static/chunks/webpack.js",
-      "static/chunks/main-app.js",
-      "static/chunks/app/app/market/page.js"
+      "static/chunks/app/_not-found/page.js"
     ]
   }
 }
