@@ -2,7 +2,7 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-// import { UserButton } from "@clerk/nextjs";
+import { ClerkUserMenu } from "@/providers/AuthProvider";
 
 const NAV_ITEMS = [
     { label: "Dashboard", href: "/app", icon: "📊" },
@@ -48,8 +48,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 </nav>
 
                 <div className="p-6 border-t border-[var(--graphite)]">
-                    {/* <UserButton afterSignOutUrl="/" /> */}
-                    <div className="w-8 h-8 rounded-full bg-[var(--graphite)]" title="Guest User"></div>
+                    <ClerkUserMenu />
                 </div>
             </aside>
 

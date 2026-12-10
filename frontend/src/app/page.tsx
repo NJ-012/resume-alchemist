@@ -1,24 +1,18 @@
 "use client";
-import React, { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import { GoldButton } from "@/components/ui/GoldButton";
 
+const PARTICLES = Array.from({ length: 20 }, (_, id) => ({
+    id,
+    x: (id * 37.7) % 100,
+    y: (id * 61.3) % 100,
+    delay: (id * 0.71) % 5,
+    duration: 10 + (id * 1.23) % 20,
+    size: 2 + (id * 1.7) % 4,
+}));
+
 export default function LandingPage() {
-    const [particles, setParticles] = useState<{ id: number; x: number; y: number; delay: number; duration: number }[]>([]);
-
-    useEffect(() => {
-        // Generate 20 floating particles
-        const newParticles = Array.from({ length: 20 }).map((_, i) => ({
-            id: i,
-            x: Math.random() * 100,
-            y: Math.random() * 100,
-            delay: Math.random() * 5,
-            duration: 10 + Math.random() * 20,
-        }));
-        setParticles(newParticles);
-    }, []);
-
     const containerVariants = {
         hidden: { opacity: 0 },
         visible: {
@@ -36,15 +30,15 @@ export default function LandingPage() {
         <div className="relative min-h-screen bg-[var(--obsidian)] text-[var(--text-primary)] overflow-hidden flex flex-col items-center justify-center px-4">
             {/* CSS-animated floating particles background */}
             <div className="absolute inset-0 z-0 pointer-events-none">
-                {particles.map((p) => (
+                {PARTICLES.map((p) => (
                     <div
                         key={p.id}
                         className="absolute rounded-full bg-[var(--gold)] opacity-30"
                         style={{
                             left: `${p.x}%`,
                             top: `${p.y}%`,
-                            width: `${Math.random() * 4 + 2}px`,
-                            height: `${Math.random() * 4 + 2}px`,
+                            width: `${p.size}px`,
+                            height: `${p.size}px`,
                             animation: `float-particle ${p.duration}s infinite alternate ease-in-out ${p.delay}s`,
                         }}
                     />
@@ -75,6 +69,11 @@ export default function LandingPage() {
                 <motion.div className="flex flex-col sm:flex-row items-center justify-center gap-6 mb-24" variants={itemVariants}>
                     <Link href="/app">
                         <GoldButton className="text-lg px-8 py-4">Start Transmutation</GoldButton>
+                    </Link>
+                    <Link href="/demo">
+                        <button className="px-8 py-4 rounded-[12px] font-semibold text-[var(--gold)] border border-[var(--gold)]/50 hover:bg-[var(--gold)]/10 transition-colors">
+                            Try synthetic demo
+                        </button>
                     </Link>
                     <Link href="#how-it-works">
                         <button className="px-8 py-4 rounded-[12px] font-semibold text-white border border-[var(--graphite)] hover:bg-[var(--panel)] transition-colors">

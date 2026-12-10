@@ -1,6 +1,9 @@
 import { SignIn } from "@clerk/nextjs";
 
 export default function Page() {
+    if (!process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY) {
+        return <p className="p-8 text-center text-[var(--text-muted)]">Authentication is not configured. Set up Clerk to sign in.</p>;
+    }
     return (
         <div className="flex items-center justify-center min-h-screen bg-[var(--obsidian)] px-4">
             <div className="relative">
@@ -9,10 +12,10 @@ export default function Page() {
                     appearance={{
                         variables: {
                             colorBackground: '#0D0D1A',
-                            colorText: '#E8E8F0',
+                            colorForeground: '#E8E8F0',
                             colorPrimary: '#C9A84C',
-                            colorInputBackground: '#111128',
-                            colorInputText: '#E8E8F0',
+                            colorInput: '#111128',
+                            colorInputForeground: '#E8E8F0',
                         },
                         elements: {
                             card: "border border-[var(--graphite)] shadow-2xl rounded-2xl",

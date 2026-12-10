@@ -1,76 +1,70 @@
 "use client";
-import React, { createContext, useContext, useState, useEffect } from "react";
 
-interface User {
+import React, { createContext, useContext } from "react";
+import { ClerkProvider, UserButton, useAuth as useClerkAuth, useUser } from "@clerk/nextjs";
+
+export interface AppUser {
     id: string;
     email: string;
     fullName: string;
     isAdmin: boolean;
 }
 
-interface AuthContextType {
-    user: User | null;
+interface AuthContextValue {
+    user: AppUser | null;
     isLoaded: boolean;
-    signIn: (email: string, isAdmin?: boolean) => void;
-    signOut: () => void;
+    clerkEnabled: boolean;
+    getToken: () => Promise<string | null>;
+    signOut: () => Promise<void>;
 }
 
-const mockUserDefault: User = {
-    id: "mock_user_123",
-    email: "test@alchemist.com",
-    fullName: "Test User",
-    isAdmin: true, // We'll default to admin to make testing both roles accessible without complex login UI
-};
-
-const AuthContext = createContext<AuthContextType>({
+const disabledAuth: AuthContextValue = {
     user: null,
-    isLoaded: false,
-    signIn: () => {},
-    signOut: () => {},
-});
+    isLoaded: true,
+    clerkEnabled: false,
+    getToken: async () => null,
+    signOut: async () => {},
+};
+const AuthContext = createContext<AuthContextValue>(disabledAuth);
 
-export const useAuth = () => useContext(AuthContext);
+const clerkConfigured = Boolean(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+
+function ClerkIdentity({ children }: { children: React.ReactNode }) {
+    const { user, isLoaded: userLoaded } = useUser();
+    const { getToken, isLoaded: authLoaded, signOut } = useClerkAuth();
+    const metadata = user?.publicMetadata as { role?: string } | undefined;
+    const appUser: AppUser | null = user
+        ? {
+              id: user.id,
+              email: user.primaryEmailAddress?.emailAddress ?? "",
+              fullName: user.fullName ?? user.firstName ?? "Alchemist",
+              isAdmin: metadata?.role === "admin",
+          }
+        : null;
+    const value: AuthContextValue = {
+        user: appUser,
+        isLoaded: userLoaded && authLoaded,
+        clerkEnabled: true,
+        getToken,
+        signOut,
+    };
+    return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-    const [user, setUser] = useState<User | null>(null);
-    const [isLoaded, setIsLoaded] = useState(false);
-
-    useEffect(() => {
-        // Simulate a tiny delay for realism, then load mock user
-        const timer = setTimeout(() => {
-            const saved = localStorage.getItem("alchemist_mock_user");
-            if (saved) {
-                setUser(JSON.parse(saved));
-            } else {
-                // Auto login for prototype speed
-                setUser(mockUserDefault);
-                localStorage.setItem("alchemist_mock_user", JSON.stringify(mockUserDefault));
-            }
-            setIsLoaded(true);
-        }, 500);
-        return () => clearTimeout(timer);
-    }, []);
-
-    const signIn = (email: string, isAdmin: boolean = false) => {
-        const newUser = { id: `mock_${Date.now()}`, email, fullName: email.split("@")[0], isAdmin };
-        setUser(newUser);
-        localStorage.setItem("alchemist_mock_user", JSON.stringify(newUser));
-        // Simple trick to sync mock user to backend unconditionally for prototype
-        fetch('http://localhost:8000/api/users', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ clerk_id: newUser.id, email: newUser.email, name: newUser.fullName })
-        }).catch(console.error);
-    };
-
-    const signOut = () => {
-        setUser(null);
-        localStorage.removeItem("alchemist_mock_user");
-    };
-
+    if (!clerkConfigured) return <AuthContext.Provider value={disabledAuth}>{children}</AuthContext.Provider>;
     return (
-        <AuthContext.Provider value={{ user, isLoaded, signIn, signOut }}>
-            {children}
-        </AuthContext.Provider>
+        <ClerkProvider>
+            <ClerkIdentity>{children}</ClerkIdentity>
+        </ClerkProvider>
     );
+}
+
+export function ClerkUserMenu() {
+    const { clerkEnabled } = useAuth();
+    return clerkEnabled ? <UserButton /> : null;
+}
+
+export function useAuth() {
+    return useContext(AuthContext);
 }

@@ -32,7 +32,11 @@ class SuggestedProject(BaseModel):
     estimated_time: str
 
 class AnalysisResponse(BaseModel):
-    match_score: float = Field(..., ge=0, le=100, description="Overall match percentage")
+    jd_match_estimate: float = Field(..., ge=0, le=100, description="Estimated match to the supplied job description")
+    status: str
+    job_description: str
+    resume_id: str
+    resume_preview: Optional[Dict[str, Any]] = None
     missing_skills: List[MissingSkill] = Field(..., description="Structured skills matrix")
     learning_roadmap: Dict[str, List[LearningResource]] = Field(..., description="Resources per missing skill")
     suggested_projects: List[SuggestedProject] = Field(..., description="Hands-on projects to bridge gaps")

@@ -1,8 +1,8 @@
 "use client";
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as d3 from "d3";
 import { Card } from "@/components/ui/Card";
-import { motion } from "framer-motion";
+import { apiUrl } from "@/lib/api";
 
 const INDUSTRIES = [
     { id: "full_stack", label: "Full Stack", icon: "💻" },
@@ -13,62 +13,37 @@ const INDUSTRIES = [
     { id: "devops", label: "DevOps", icon: "⚙️" },
 ];
 
+interface MarketState {
+    industry: string;
+    data?: any;
+    error?: string;
+}
+
 export default function MarketPulsePage() {
     const [activeTab, setActiveTab] = useState(INDUSTRIES[0].id);
-    const [marketData, setMarketData] = useState<any>(null);
-    const [userCoverage, setUserCoverage] = useState<any>(null); // Mocked for now
+    const [marketState, setMarketState] = useState<MarketState | null>(null);
 
     const barChartRef = useRef<HTMLDivElement>(null);
-    const radarChartRef = useRef<SVGSVGElement>(null);
 
     useEffect(() => {
-        // Fetch mock market data based on tab
-        // Fallback if backend /api/market/{industry} isn't fully mocked yet
+        let cancelled = false;
         const fetchMarketData = async () => {
             try {
-                const res = await fetch(`http://localhost:8000/api/market/${activeTab}`);
-                if (res.ok) {
-                    const data = await res.json();
-                    setMarketData(data);
-                } else {
-                    generateFallbackData();
-                }
-            } catch (e) {
-                generateFallbackData();
+                const res = await fetch(apiUrl(`/api/market/${activeTab}`));
+                if (!res.ok) throw new Error("Market data is currently unavailable.");
+                const data = await res.json();
+                if (!cancelled) setMarketState({ industry: activeTab, data });
+            } catch {
+                if (!cancelled) setMarketState({ industry: activeTab, error: "Market data is currently unavailable." });
             }
         };
-        fetchMarketData();
+        void fetchMarketData();
+        return () => { cancelled = true; };
     }, [activeTab]);
 
-    const generateFallbackData = () => {
-        // Fallback data for D3 charts
-        setMarketData({
-            trending_keywords: [
-                { name: "React", freq: 85 },
-                { name: "TypeScript", freq: 72 },
-                { name: "Node.js", freq: 68 },
-                { name: "PostgreSQL", freq: 55 },
-                { name: "Docker", freq: 40 },
-            ],
-            salary_signals: [
-                { title: "React", desc: "appears in 85% of JDs" },
-                { title: "TypeScript", desc: "avg +$12k/yr salary impact" },
-                { title: "Docker", desc: "required in 40% of listings" },
-            ]
-        });
-        setUserCoverage({
-            dimensions: [
-                { axis: "Frontend", value: 80, avg: 60 },
-                { axis: "Backend", value: 50, avg: 70 },
-                { axis: "Database", value: 60, avg: 50 },
-                { axis: "DevOps", value: 30, avg: 40 },
-                { axis: "Testing", value: 20, avg: 45 },
-                { axis: "Architecture", value: 40, avg: 55 },
-                { axis: "Security", value: 10, avg: 30 },
-                { axis: "Agile", value: 90, avg: 85 },
-            ]
-        });
-    };
+    const currentMarketState = marketState?.industry === activeTab ? marketState : null;
+    const marketData = currentMarketState?.data;
+    const marketError = currentMarketState?.error;
 
     // Render Bar Chart
     useEffect(() => {
@@ -142,113 +117,14 @@ export default function MarketPulsePage() {
 
     }, [marketData]);
 
-    // Render Radar Chart
-    useEffect(() => {
-        if (!userCoverage || !radarChartRef.current) return;
-
-        const data = userCoverage.dimensions;
-        d3.select(radarChartRef.current).selectAll("*").remove();
-
-        const width = 300;
-        const height = 300;
-        const margin = 40;
-        const radius = Math.min(width, height) / 2 - margin;
-        const angleSlice = (Math.PI * 2) / data.length;
-
-        const svg = d3.select(radarChartRef.current)
-            .attr("width", width)
-            .attr("height", height)
-            .append("g")
-            .attr("transform", `translate(${width / 2},${height / 2})`);
-
-        const rScale = d3.scaleLinear()
-            .range([0, radius])
-            .domain([0, 100]);
-
-        // Draw circular grid
-        const axisGrid = svg.append("g").attr("class", "axisWrapper");
-        [20, 40, 60, 80, 100].forEach((level) => {
-            axisGrid.append("circle")
-                .attr("r", rScale(level))
-                .attr("class", "gridCircle")
-                .style("fill", "none")
-                .style("stroke", "#1E1E3A")
-                .style("stroke-dasharray", "3,3");
-        });
-
-        // Draw axes
-        const axis = axisGrid.selectAll(".axis")
-            .data(data)
-            .enter()
-            .append("g")
-            .attr("class", "axis");
-
-        axis.append("line")
-            .attr("x1", 0)
-            .attr("y1", 0)
-            .attr("x2", (d: any, i) => rScale(100) * Math.cos(angleSlice * i - Math.PI / 2))
-            .attr("y2", (d: any, i) => rScale(100) * Math.sin(angleSlice * i - Math.PI / 2))
-            .attr("class", "line")
-            .style("stroke", "#1E1E3A")
-            .style("stroke-width", "1px");
-
-        axis.append("text")
-            .attr("class", "legend")
-            .style("font-size", "10px")
-            .attr("text-anchor", "middle")
-            .attr("dy", "0.35em")
-            .attr("x", (d: any, i) => rScale(100 * 1.15) * Math.cos(angleSlice * i - Math.PI / 2))
-            .attr("y", (d: any, i) => rScale(100 * 1.15) * Math.sin(angleSlice * i - Math.PI / 2))
-            .text((d: any) => d.axis)
-            .style("fill", "#A0A0C0");
-
-        const radarLine = d3.lineRadial()
-            .angle((d: any, i) => i * angleSlice)
-            .radius((d: any) => rScale(d.value))
-            .curve(d3.curveLinearClosed);
-
-        const radarLineAvg = d3.lineRadial()
-            .angle((d: any, i) => i * angleSlice)
-            .radius((d: any) => rScale(d.avg))
-            .curve(d3.curveLinearClosed);
-
-        // Industry Avg (Muted Purple)
-        svg.append("path")
-            .datum(data)
-            .attr("d", radarLineAvg as any)
-            .style("fill", "#A78BFA")
-            .style("fill-opacity", 0.1)
-            .style("stroke", "#A78BFA")
-            .style("stroke-width", 2);
-
-        // User Coverage (Gold)
-        const userPath = svg.append("path")
-            .datum(data)
-            .attr("d", radarLine as any)
-            .style("fill", "#C9A84C")
-            .style("fill-opacity", 0.3)
-            .style("stroke", "#C9A84C")
-            .style("stroke-width", 2);
-
-        // Animate User Coverage
-        const totalLength = (userPath.node() as SVGPathElement).getTotalLength();
-        userPath
-            .attr("stroke-dasharray", totalLength + " " + totalLength)
-            .attr("stroke-dashoffset", totalLength)
-            .transition()
-            .duration(2000)
-            .ease(d3.easeCircleOut)
-            .attr("stroke-dashoffset", 0);
-
-    }, [userCoverage]);
-
+    if (marketError) return <div role="alert" className="p-8 text-center text-red-300">{marketError}</div>;
     if (!marketData) return <div className="p-8 text-center text-white">Loading Pulse...</div>;
 
     return (
         <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-8">
             <div>
                 <h1 className="font-display text-4xl text-white font-bold mb-2">Market Pulse</h1>
-                <p className="text-[var(--text-muted)]">Real-time algorithmic insights mapped across target industries.</p>
+                <p className="text-[var(--text-muted)]">{marketData.data_notice}</p>
             </div>
 
             {/* Industry Tabs */}
@@ -276,29 +152,15 @@ export default function MarketPulsePage() {
                     <div ref={barChartRef} className="w-full" />
                 </Card>
 
-                {/* Right Col: Radar Coverage */}
-                <Card className="flex flex-col items-center justify-center p-6">
-                    <h3 className="w-full text-left font-display font-bold text-xl mb-4">Your Coverage</h3>
-                    <svg ref={radarChartRef}></svg>
-                    <div className="flex gap-4 mt-4 text-xs font-mono">
-                        <div className="flex items-center gap-1"><div className="w-3 h-3 bg-[var(--gold)]/30 border border-[var(--gold)]"></div> You</div>
-                        <div className="flex items-center gap-1"><div className="w-3 h-3 bg-purple-500/10 border border-purple-500"></div> Industry Avg</div>
-                    </div>
+                <Card className="flex flex-col items-center justify-center p-6 text-center">
+                    <h3 className="mb-4 w-full text-left font-display text-xl font-bold">Resume coverage</h3>
+                    <p className="text-sm text-[var(--text-muted)]">Choose an analysis to view its JD match estimate and verified skill gaps.</p>
                 </Card>
             </div>
 
-            {/* Gap Summary Progress */}
             <Card color="var(--gold)" className="p-6">
                 <h3 className="font-display font-bold text-xl mb-2">Gap Summary</h3>
-                <p className="text-sm text-[var(--text-muted)] mb-4">You have 3 of 5 top skills for {INDUSTRIES.find(x => x.id === activeTab)?.label}</p>
-                <div className="w-full bg-[var(--graphite)] h-4 rounded-full overflow-hidden border border-[#2A2A4A]">
-                    <motion.div
-                        initial={{ width: 0 }}
-                        animate={{ width: "60%" }}
-                        transition={{ duration: 1, ease: "easeOut" }}
-                        className="h-full bg-gradient-to-r from-[var(--gold)] to-[var(--gold-light)]"
-                    />
-                </div>
+                <p className="text-sm text-[var(--text-muted)]">No resume-specific coverage is available on this sample market page.</p>
             </Card>
 
             {/* Salary Signal Cards */}
