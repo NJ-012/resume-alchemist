@@ -1,6 +1,4 @@
-import os
-import json
-import google.generativeai as genai
+from agents.provider import create_model, parse_model_json
 
 SYSTEM_PROMPT = """
 You are Agent 1 (The Scout) of the Resume Alchemist's Gap Analysis engine. 
@@ -49,13 +47,7 @@ Infer from JD patterns. Prioritize skills that appear 2+ times.
 
 class ScoutAgent:
     def __init__(self):
-        self.model = genai.GenerativeModel(
-            'gemini-1.5-pro',
-            generation_config=genai.types.GenerationConfig(
-                response_mime_type='application/json',
-            ),
-            system_instruction=SYSTEM_PROMPT
-        )
+        self.model = create_model(SYSTEM_PROMPT)
 
     async def run(self, job_description: str, industry: str, company: str = "Generic") -> dict:
         # Extract role from JD heuristically
@@ -78,18 +70,6 @@ class ScoutAgent:
             company=company
         )
         
-        response = await self.model.generate_content(prompt)
-        
-        try:
-            return json.loads(response.text)
-        except json.JSONDecodeError:
-            try:
-                text = response.text
-                idx1 = text.find('{')
-                idx2 = text.rfind('}')
-                if idx1 != -1 and idx2 != -1:
-                    return json.loads(text[idx1:idx2+1])
-            except:
-                pass
-            return {"error": response.text[:500]}
+        response = await self.model.generate_content_async(prompt)
+        return parse_model_json(response.text)
 

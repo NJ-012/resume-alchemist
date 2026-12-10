@@ -1,233 +1,190 @@
 "use client";
+
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { GoldButton } from "@/components/ui/GoldButton";
 import { ScoreRing } from "@/components/ui/ScoreRing";
 import { useAuth } from "@/providers/AuthProvider";
+import { apiFetch, errorMessage } from "@/lib/api";
+
+interface AnalysisResult {
+    status: string;
+    jd_match_estimate: number;
+    resume_id: string;
+    resume_preview: {
+        full_text: string;
+        unsupported_skills: string[];
+        changes_applied: number;
+    };
+    missing_skills: Array<{ keyword: string; why_it_matters: string }>;
+}
 
 export default function ChecklistPage() {
     const params = useParams();
     const router = useRouter();
-    const { user } = useAuth();
-    const [analysis, setAnalysis] = useState<any>(null);
-    const [status, setStatus] = useState("running"); // running | completed | error
-    const [checklistItems, setChecklistItems] = useState<any[]>([]);
-    const [selectedTasks, setSelectedTasks] = useState<Set<string>>(new Set());
-    const [isGenerating, setIsGenerating] = useState(false);
-    const [finalResume, setFinalResume] = useState<string | null>(null);
+    const analysisId = String(params.id);
+    const { getToken } = useAuth();
+    const [status, setStatus] = useState<"loading" | "queued" | "running" | "completed" | "error">("loading");
+    const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
+    const [error, setError] = useState("");
+    const [actionError, setActionError] = useState("");
+    const [isDeleting, setIsDeleting] = useState(false);
 
     useEffect(() => {
-        let interval: NodeJS.Timeout;
-        const fetchStatus = async () => {
+        let cancelled = false;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+
+        const poll = async () => {
             try {
-                // Poll for result or status
-                const res = await fetch(`http://localhost:8000/api/analyze/${params.id}/status`);
-                if (res.ok) {
-                    const data = await res.json();
-                    if (data.status === 'completed') {
-                        clearInterval(interval);
-                        fetchResult();
-                    } else if (data.status === 'error') {
-                        setStatus("error");
-                        clearInterval(interval);
-                    } else {
-                        setStatus("running");
+                const token = await getToken();
+                const response = await apiFetch(`/api/analyze/${analysisId}/status`, token);
+                if (!response.ok) throw new Error(await errorMessage(response));
+                const current = await response.json();
+                if (cancelled) return;
+
+                if (current.status === "error") {
+                    setStatus("error");
+                    setError(current.error_message || "Analysis failed. Please retry.");
+                    return;
+                }
+                if (current.status === "completed") {
+                    const resultResponse = await apiFetch(`/api/result/${analysisId}`, token);
+                    if (!resultResponse.ok) throw new Error(await errorMessage(resultResponse));
+                    const result = await resultResponse.json();
+                    if (!cancelled) {
+                        setAnalysis(result);
+                        setStatus("completed");
                     }
+                    return;
                 }
-            } catch (err) {
-                console.error(err);
+                if (current.status !== "queued" && current.status !== "running") {
+                    throw new Error(`Unexpected analysis status: ${current.status}`);
+                }
+                setStatus(current.status);
+                timer = setTimeout(poll, 2000);
+            } catch (pollError) {
+                if (!cancelled) {
+                    setStatus("error");
+                    setError(pollError instanceof Error ? pollError.message : "Could not load analysis.");
+                }
             }
         };
 
-        const fetchResult = async () => {
-            try {
-                const res = await fetch(`http://localhost:8000/api/result/${params.id}`);
-                const data = await res.json();
-                setAnalysis(data);
-                setStatus("completed");
-                
-                // Mapped checklist from missing_skills and suggested_projects
-                const items: any[] = [];
-                if (data.missing_skills) {
-                    data.missing_skills.forEach((skill: any) => {
-                        items.push({ id: skill.keyword, type: 'skill', label: `Learn ${skill.keyword}`, detail: skill.how_to_add || skill.why_it_matters });
-                    });
-                }
-                if (data.suggested_projects) {
-                    data.suggested_projects.forEach((proj: any) => {
-                        items.push({ id: proj.name, type: 'project', label: `Build: ${proj.name}`, detail: proj.description });
-                    });
-                }
-                setChecklistItems(items);
-                
-                // Pre-select by default, they can uncheck
-                const allIds = items.map(i => i.id);
-                setSelectedTasks(new Set(allIds));
-                
-            } catch (err) {
-                console.error(err);
-                setStatus("error");
-            }
+        void poll();
+        return () => {
+            cancelled = true;
+            if (timer) clearTimeout(timer);
         };
+    }, [analysisId, getToken]);
 
-        // For this demo prototype, mock immediate load if API fails or is not complete
-        if (!analysis && status === 'running') {
-            interval = setInterval(fetchStatus, 3000);
-            fetchStatus(); // initial try
-            
-            // MOCK OVERRIDE for fully functional UI if backend Celery fails to route:
-            setTimeout(() => {
-                if(status !== 'completed') {
-                    // Fallback stub for demonstration
-                    setAnalysis({
-                        match_score: 65,
-                        missing_skills: [{keyword: 'Docker', why_it_matters: 'Containerization is critical'}],
-                        suggested_projects: [{name: 'Microservice API', description: 'Deploy an API in Docker'}]
-                    });
-                    setChecklistItems([
-                        { id: 'Docker', type: 'skill', label: 'Learn Docker', detail: 'Containerization is critical' },
-                        { id: 'Microservice API', type: 'project', label: 'Build: Microservice API', detail: 'Deploy an API in Docker' }
-                    ]);
-                    setSelectedTasks(new Set(['Docker', 'Microservice API']));
-                    setStatus('completed');
-                }
-            }, 6000); // Wait 6 seconds and unlock UI if Celery fails 
-        }
-
-        return () => clearInterval(interval);
-    }, [params.id, analysis, status]);
-
-    const handleToggle = (id: string) => {
-        const next = new Set(selectedTasks);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-        setSelectedTasks(next);
-    };
-
-    const handleGenerate = async () => {
-        setIsGenerating(true);
+    const downloadPdf = async (format: "ats" | "human") => {
+        setActionError("");
         try {
-            const arr = Array.from(selectedTasks);
-            const res = await fetch(`http://localhost:8000/api/analyze/${params.id}/generate_resume`, {
+            const token = await getToken();
+            const response = await apiFetch("/api/export/pdf", token, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ selected_tasks: arr })
+                body: JSON.stringify({ analysis_id: analysisId, format }),
             });
-            const data = await res.json();
-            if (data.generated_resume) {
-                setFinalResume(data.generated_resume);
-            } else {
-                throw new Error("No resume generated");
-            }
-        } catch(err) {
-            console.error(err);
-            // Mock generation if backend falls
-            setFinalResume("# Optimized Resume Mock Fallback\n- Added " + Array.from(selectedTasks).join(', '));
-        } finally {
-            setIsGenerating(false);
+            if (!response.ok) throw new Error(await errorMessage(response));
+            const url = URL.createObjectURL(await response.blob());
+            const anchor = document.createElement("a");
+            anchor.href = url;
+            anchor.download = `resume-${format}.pdf`;
+            anchor.click();
+            URL.revokeObjectURL(url);
+        } catch (downloadError) {
+            setActionError(downloadError instanceof Error ? downloadError.message : "PDF export failed.");
         }
     };
 
-    if (status === 'running') {
+    const deleteResume = async () => {
+        if (!analysis || !window.confirm("Delete this resume and all analyses made from it? This cannot be undone.")) return;
+        setIsDeleting(true);
+        setActionError("");
+        try {
+            const token = await getToken();
+            const response = await apiFetch(`/api/resumes/${analysis.resume_id}`, token, { method: "DELETE" });
+            if (!response.ok) throw new Error(await errorMessage(response));
+            router.push("/app");
+        } catch (deleteError) {
+            setActionError(deleteError instanceof Error ? deleteError.message : "Resume deletion failed.");
+            setIsDeleting(false);
+        }
+    };
+
+    if (status === "loading" || status === "queued" || status === "running") {
         return (
-            <div className="flex flex-col items-center justify-center min-h-[80vh] p-8 text-center space-y-6">
-                <ScoreRing value={50} label="Processing" color="var(--purple)" />
-                <h2 className="text-2xl font-display text-white">Transmutation in Progress...</h2>
-                <p className="text-[var(--text-muted)] animate-pulse">Our agents are analyzing your file against market standards.</p>
+            <div className="flex min-h-[80vh] flex-col items-center justify-center space-y-6 p-8 text-center">
+                <ScoreRing value={status === "queued" ? 0 : 50} label={status === "queued" ? "Queued" : "Processing"} color="var(--purple)" />
+                <h2 className="text-2xl font-display text-white">Analysis in progress</h2>
+                <p className="text-[var(--text-muted)]">Your job-description match estimate and resume preview will appear here.</p>
             </div>
         );
     }
 
-    if (status === 'error') {
+    if (status === "error") {
         return (
-            <div className="p-8 max-w-4xl mx-auto text-center">
-                <h2 className="text-2xl text-red-500 mb-4">Analysis Failed</h2>
-                <button onClick={() => router.push('/app')} className="text-[var(--gold)] hover:underline">Return to Dashboard</button>
+            <div className="mx-auto max-w-4xl p-8 text-center">
+                <h2 className="mb-4 text-2xl text-red-400">Analysis failed</h2>
+                <p role="alert" className="mb-6 text-[var(--text-muted)]">{error}</p>
+                <button onClick={() => router.push("/app")} className="text-[var(--gold)] hover:underline">Return to dashboard</button>
             </div>
         );
+    }
+
+    if (!analysis?.resume_preview) {
+        return <p role="alert" className="p-8 text-red-400">Analysis completed without a saved resume preview.</p>;
     }
 
     return (
-        <div className="p-8 max-w-5xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-8 duration-700">
-            <h1 className="font-display text-4xl font-bold text-[var(--gold)] mb-8">Analysis Results</h1>
+        <div className="mx-auto max-w-6xl space-y-8 p-4 md:p-8">
+            <h1 className="mb-8 font-display text-4xl font-bold text-[var(--gold)]">Analysis Results</h1>
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                <Card className="flex flex-col items-center justify-center p-8">
+                    <ScoreRing value={analysis.jd_match_estimate} label="JD Match Estimate" color="var(--gold)" />
+                    <p className="mt-4 text-center text-sm text-[var(--text-muted)]">
+                        Estimate based on the submitted job description; not an ATS score or hiring prediction.
+                    </p>
+                </Card>
+                <Card className="p-6 lg:col-span-2">
+                    <h2 className="mb-3 text-xl font-bold text-white">Skills not verified in this resume</h2>
+                    {analysis.resume_preview.unsupported_skills.length ? (
+                        <ul className="list-disc space-y-2 pl-5 text-amber-300">
+                            {analysis.resume_preview.unsupported_skills.map((skill) => <li key={skill}>{skill}</li>)}
+                        </ul>
+                    ) : (
+                        <p className="text-[var(--text-muted)]">No unsupported skill additions were suggested.</p>
+                    )}
+                    <p className="mt-4 text-sm text-[var(--text-muted)]">
+                        {analysis.resume_preview.changes_applied} evidence-checked bullet rewrite(s) applied.
+                    </p>
+                </Card>
+            </div>
 
-            {finalResume ? (
-                <div className="space-y-6">
-                    <Card className="p-6 bg-green-500/10 border-green-500/30">
-                        <h2 className="text-xl font-bold text-green-400 mb-2">Transmutation Complete! ✨</h2>
-                        <p className="text-green-300">Your resume has been rewritten to incorporate your realigned skills.</p>
-                    </Card>
-                    <Card className="p-8 font-body whitespace-pre-wrap text-[var(--text-primary)] leading-relaxed">
-                        {finalResume}
-                    </Card>
-                    <div className="flex justify-center gap-4">
-                        <button className="px-6 py-2 border border-[var(--gold)] text-[var(--gold)] rounded-[8px] hover:bg-[var(--gold)] hover:text-black transition-colors">
-                            Download PDF
+            <Card className="space-y-4 p-4 md:p-8">
+                <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                    <h2 className="text-2xl font-bold text-white">Saved resume preview</h2>
+                    <div className="flex flex-wrap gap-2">
+                        <button onClick={() => downloadPdf("ats")} className="rounded-lg border border-[var(--gold)] px-4 py-2 text-[var(--gold)] hover:bg-[var(--gold)] hover:text-black">
+                            Download ATS PDF
                         </button>
-                        <GoldButton onClick={() => router.push('/app')}>Done</GoldButton>
+                        <button onClick={() => downloadPdf("human")} className="rounded-lg border border-[var(--gold)] px-4 py-2 text-[var(--gold)] hover:bg-[var(--gold)] hover:text-black">
+                            Download styled PDF
+                        </button>
                     </div>
                 </div>
-            ) : (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                    {/* Left Column - Stats */}
-                    <div className="md:col-span-1 space-y-6">
-                        <Card className="flex flex-col items-center justify-center p-8">
-                            <ScoreRing value={analysis?.match_score || 0} label="Current Match" color="var(--gold)" />
-                            <p className="mt-4 text-center text-[var(--text-muted)] text-sm">
-                                Based on original extracted data points against industry norms.
-                            </p>
-                        </Card>
-                    </div>
-
-                    {/* Right Column - Checklist */}
-                    <div className="md:col-span-2 space-y-6">
-                        <div className="mb-4">
-                            <h2 className="text-2xl font-bold text-white mb-2">Your Strategic Checklist</h2>
-                            <p className="text-[var(--text-muted)]">
-                                We identified gaps perfectly matched for this role. Tick off the actions you are willing to learn or add to let the Alchemist weave them securely into your profile narrative.
-                            </p>
-                        </div>
-                        
-                        <div className="space-y-4">
-                            {checklistItems.map(item => (
-                                <div 
-                                    key={item.id} 
-                                    onClick={() => handleToggle(item.id)}
-                                    className={`p-4 rounded-[12px] border transition-all cursor-pointer flex gap-4 items-start ${selectedTasks.has(item.id) ? 'bg-[var(--gold)]/10 border-[var(--gold)]' : 'bg-[var(--panel)] border-[var(--graphite)] hover:border-[var(--text-muted)]'}`}
-                                >
-                                    <div className={`mt-1 w-6 h-6 rounded flex items-center justify-center border ${selectedTasks.has(item.id) ? 'bg-[var(--gold)] border-[var(--gold)] text-black' : 'border-[var(--text-muted)] bg-transparent'}`}>
-                                        {selectedTasks.has(item.id) && "✓"}
-                                    </div>
-                                    <div>
-                                        <div className="flex items-center gap-2 mb-1">
-                                            <span className={`text-xs px-2 py-0.5 rounded-full ${item.type === 'skill' ? 'bg-blue-500/20 text-blue-400' : 'bg-purple-500/20 text-purple-400'}`}>
-                                                {item.type.toUpperCase()}
-                                            </span>
-                                            <h3 className="font-bold text-white">{item.label}</h3>
-                                        </div>
-                                        <p className="text-sm text-[var(--text-muted)]">{item.detail}</p>
-                                    </div>
-                                </div>
-                            ))}
-                            {checklistItems.length === 0 && (
-                                <div className="text-center p-8 text-[var(--text-muted)] border border-dashed border-[var(--graphite)] rounded-[12px]">
-                                    No major gaps found! You are a perfect fit.
-                                </div>
-                            )}
-                        </div>
-
-                        <div className="pt-8 flex justify-end">
-                            <GoldButton 
-                                onClick={handleGenerate} 
-                                isLoading={isGenerating}
-                            >
-                                {isGenerating ? "Weaving Gold..." : "Generate Optimized Resume ✨"}
-                            </GoldButton>
-                        </div>
-                    </div>
+                <pre className="whitespace-pre-wrap break-words rounded-lg border border-[var(--graphite)] bg-[var(--obsidian)] p-4 font-mono text-sm leading-relaxed text-[var(--text-primary)]">
+                    {analysis.resume_preview.full_text}
+                </pre>
+                {actionError && <p role="alert" className="text-red-400">{actionError}</p>}
+                <div className="flex justify-end">
+                    <GoldButton onClick={deleteResume} isLoading={isDeleting} disabled={isDeleting}>
+                        Delete source resume and analyses
+                    </GoldButton>
                 </div>
-            )}
+            </Card>
         </div>
     );
 }

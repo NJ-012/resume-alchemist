@@ -35,9 +35,9 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <ThemeProvider>
-      <html lang="en">
-        <body className={`${cormorant.variable} ${jetbrainsMono.variable} ${dmSans.variable} antialiased`}>
+    <html lang="en">
+      <body className={`${cormorant.variable} ${jetbrainsMono.variable} ${dmSans.variable} antialiased`}>
+        <ThemeProvider>
           <Toaster
             position="bottom-right"
             toastOptions={{
@@ -48,8 +48,8 @@ export default function RootLayout({
           />
           <ThemeToggle />
           <AuthProvider>{children}</AuthProvider>
-        </body>
-      </html>
-    </ThemeProvider>
+        </ThemeProvider>
+      </body>
+    </html>
   );
 }

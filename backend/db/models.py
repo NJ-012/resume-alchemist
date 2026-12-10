@@ -8,7 +8,7 @@ from .database import Base
 class User(Base):
     __tablename__ = "users"
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    email = Column(String, unique=True, index=True, nullable=False)
+    email = Column(String, unique=True, index=True, nullable=True)
     name = Column(String)
     plan = Column(String, default="free")
     clerk_id = Column(String, unique=True, index=True)
@@ -46,6 +46,7 @@ class Analysis(Base):
     agent_critic_output = Column(JSONB)
     agent_mentor_output = Column(JSONB) 
     agent_alchemist_output = Column(JSONB)
+    resume_preview = Column(JSONB)
     match_score = Column(Integer)  # New field for Pydantic
     ats_score = Column(Integer)
     keyword_score = Column(Integer)

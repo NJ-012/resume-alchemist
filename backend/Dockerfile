@@ -5,7 +5,9 @@ RUN apt-get update && apt-get install -y \
     libpango-1.0-0 \
     libpangoft2-1.0-0 \
     libcairo2 \
+    libgobject-2.0-0 \
     libffi-dev \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -15,4 +17,4 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "if [ \"$DEMO_MODE\" != \"true\" ]; then alembic upgrade head; fi; exec uvicorn main:app --host 0.0.0.0 --port \"${PORT:-8000}\""]

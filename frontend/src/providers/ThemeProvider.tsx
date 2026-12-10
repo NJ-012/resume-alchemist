@@ -1,3 +1,5 @@
+"use client";
+
 import React, { createContext, useContext, useEffect, useState } from 'react';
 
 interface ThemeContextType {
@@ -19,6 +21,8 @@ export const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
     const saved = localStorage.getItem('alchemist_theme');
     const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
     const initial = saved ? saved === 'dark' : prefersDark;
+    // Apply the browser preference after hydration to avoid server/client theme mismatch.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setIsDark(initial);
     document.documentElement.classList.toggle('dark', initial);
   }, []);

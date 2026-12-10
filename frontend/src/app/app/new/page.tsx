@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { GoldButton } from "@/components/ui/GoldButton";
 import { useAuth } from "@/providers/AuthProvider";
+import { apiFetch, errorMessage } from "@/lib/api";
 
 const INDUSTRIES = [
     { id: "full-stack", label: "Full-Stack Dev", icon: "⚡", color: "#00D4FF" },
@@ -24,7 +25,8 @@ export default function NewAnalysisWizard() {
     const [industry, setIndustry] = useState("");
     const [isHovering, setIsHovering] = useState(false);
     const [isUploading, setIsUploading] = useState(false);
-    const { user } = useAuth();
+    const [error, setError] = useState("");
+    const { getToken } = useAuth();
 
     // Helper functions for drag and drop
     const onDragOver = (e: React.DragEvent) => {
@@ -44,40 +46,43 @@ export default function NewAnalysisWizard() {
     };
 
     const handleTransmutation = async () => {
-        if (!user) return;
+        if (!file && !resumeText.trim()) return;
+        if (jobReqs.trim().length < 10) {
+            setError("Paste at least 10 characters of job requirements to estimate the match.");
+            setStep(2);
+            return;
+        }
         setIsUploading(true);
+        setError("");
         try {
-            let resumeId = "mock_resume_id";
+            const token = await getToken();
+            if (!token) throw new Error("Please sign in before starting an analysis.");
+            const formData = new FormData();
             if (file) {
-                const formData = new FormData();
                 formData.append('file', file);
-                formData.append('user_id', user.id);
-                const res = await fetch('http://localhost:8000/api/upload', {
-                    method: 'POST',
-                    body: formData
-                });
-                const data = await res.json();
-                resumeId = data.resume_id;
+            } else {
+                formData.append('resume_text', resumeText);
             }
+            const uploadRes = await apiFetch("/api/upload", token, { method: "POST", body: formData });
+            if (!uploadRes.ok) throw new Error(await errorMessage(uploadRes));
+            const { resume_id: resumeId } = await uploadRes.json();
 
-            const analyzeRes = await fetch('http://localhost:8000/api/analyze', {
+            const analyzeRes = await apiFetch("/api/analyze", token, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     resume_id: resumeId,
                     target_role: targetRole,
                     target_company: targetCompany.trim() || undefined,
-                    job_description_reqs: jobReqs.trim() || undefined,
+                    job_description_reqs: jobReqs.trim(),
                     industry: industry,
-                    user_id: user.id
                 })
             });
+            if (!analyzeRes.ok) throw new Error(await errorMessage(analyzeRes));
             const analyzeData = await analyzeRes.json();
-            
-            // Redirect to the checklist view for this analysis
             router.push(`/app/analyze/${analyzeData.analysis_id}`);
-        } catch (e) {
-            console.error(e);
+        } catch (submitError) {
+            setError(submitError instanceof Error ? submitError.message : "Could not start analysis.");
             setIsUploading(false);
         }
     };
@@ -125,7 +130,7 @@ export default function NewAnalysisWizard() {
                                 <p className="text-sm mt-1">or click to browse files</p>
                             </div>
                         )}
-                        <input type="file" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-[0]" onChange={(e) => e.target.files && setFile(e.target.files[0])} />
+                        <input type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-[0]" onChange={(e) => e.target.files && setFile(e.target.files[0])} />
                     </div>
 
                     <div className="flex items-center gap-4 my-8">
@@ -140,6 +145,7 @@ export default function NewAnalysisWizard() {
                         placeholder="Paste your resume text here as an alternative..."
                         className="w-full h-40 bg-[var(--panel)] border border-[var(--graphite)] rounded-[12px] p-4 text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:border-[var(--gold)] focus:ring-1 focus:ring-[var(--gold)] outline-none transition-all"
                     />
+                    <p className="mt-1 text-xs text-[var(--text-muted)]">Used only for the job-description match estimate.</p>
 
                     <div className="flex justify-end pt-4">
                         <GoldButton
@@ -252,6 +258,7 @@ export default function NewAnalysisWizard() {
                     </div>
                 </div>
             )}
+            {error && <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-4 text-red-300">{error}</p>}
         </div>
     );
 }

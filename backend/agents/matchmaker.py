@@ -1,6 +1,6 @@
-import os
 import json
-import google.generativeai as genai
+
+from agents.provider import create_model, parse_model_json
 
 SYSTEM_PROMPT = """
 You are Agent B of the Resume Alchemist system — a precision career gap analyzer with deep knowledge of hiring patterns and ATS systems. Be honest and specific. The candidate's success depends on accuracy, not flattery. Return ONLY valid JSON.
@@ -59,13 +59,7 @@ Perform deep gap analysis. Provide 4-6 bullet_rewrites for the weakest bullets. 
 
 class CriticAgent:
     def __init__(self):
-        self.model = genai.GenerativeModel(
-            'gemini-1.5-pro',
-            generation_config=genai.types.GenerationConfig(
-                response_mime_type='application/json',
-            ),
-            system_instruction=SYSTEM_PROMPT
-        )
+        self.model = create_model(SYSTEM_PROMPT)
 
     async def run(self, resume: dict, job_description: str, rag_context: str) -> dict:
         prompt = USER_PROMPT_TEMPLATE.format(
@@ -74,18 +68,5 @@ class CriticAgent:
             rag_context=rag_context
         )
         
-        response = await self.model.generate_content(prompt)
-        
-        try:
-            return json.loads(response.text)
-        except json.JSONDecodeError:
-            try:
-                # Naive json cleanup attempt
-                text = response.text
-                idx1 = text.find('{')
-                idx2 = text.rfind('}')
-                if idx1 != -1 and idx2 != -1:
-                    return json.loads(text[idx1:idx2+1])
-            except Exception:
-                pass
-            return {"error": "Failed to parse JSON", "raw_output": response.text}
+        response = await self.model.generate_content_async(prompt)
+        return parse_model_json(response.text)

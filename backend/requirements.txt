@@ -5,13 +5,15 @@ google-generativeai
 pymupdf
 python-docx
 weasyprint
+reportlab
 chromadb
 celery
 redis
-sqlalchemy
+sqlalchemy[asyncio]
 psycopg2-binary
 asyncpg
 pydantic
+pydantic-settings
 alembic
-python-jose
+python-jose[cryptography]
 asgiref
