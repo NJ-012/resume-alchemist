@@ -1,19 +1,31 @@
 import json
 
-import google.generativeai as genai
+from google import genai
+from google.genai import types
 
 from core.config import settings
+
+
+class GeminiModel:
+    def __init__(self, client, system_prompt: str):
+        self.client = client
+        self.system_prompt = system_prompt
+
+    async def generate_content_async(self, prompt: str):
+        return await self.client.aio.models.generate_content(
+            model=settings.GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=self.system_prompt,
+                response_mime_type="application/json",
+            ),
+        )
 
 
 def create_model(system_prompt: str):
     if not settings.GEMINI_API_KEY:
         raise RuntimeError("GEMINI_API_KEY is not configured")
-    genai.configure(api_key=settings.GEMINI_API_KEY)
-    return genai.GenerativeModel(
-        "gemini-1.5-pro",
-        generation_config=genai.types.GenerationConfig(response_mime_type="application/json"),
-        system_instruction=system_prompt,
-    )
+    return GeminiModel(genai.Client(api_key=settings.GEMINI_API_KEY), system_prompt)
 
 
 def parse_model_json(response_text: str) -> dict:

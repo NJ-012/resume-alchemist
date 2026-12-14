@@ -9,11 +9,12 @@ import os
 
 sys.path.append(os.path.dirname(os.path.dirname(__file__)))
 
+from core.config import settings
 from db.database import Base
 from db.models import User, Resume, Analysis, Task
 
 config = context.config
-database_url = os.getenv("DATABASE_URL")
+database_url = os.getenv("DATABASE_URL", settings.DATABASE_URL)
 if database_url:
     config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 

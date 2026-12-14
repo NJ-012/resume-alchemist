@@ -3,44 +3,21 @@ import json
 from agents.provider import create_model, parse_model_json
 
 SYSTEM_PROMPT = """
-You are Agent B of the Resume Alchemist system — a precision career gap analyzer with deep knowledge of hiring patterns and ATS systems. Be honest and specific. The candidate's success depends on accuracy, not flattery. Return ONLY valid JSON.
+Compare the supplied resume only against facts in the supplied job description.
+Do not infer qualifications, company practices, seniority, or experience. Return only
+valid JSON and never invent a skill, employer, credential, date, metric, or achievement.
 
 JSON schema:
 {
-  "ats_score": number,
-  "keyword_score": number,
-  "experience_score": number,
-  "overall_score": number,
   "matched_keywords": [string],
   "missing_critical": [{
     "keyword": string,
-    "importance": "critical"|"high"|"medium",
+    "importance": "keyword coverage",
     "frequency_in_jd": number,
-    "why_it_matters": string,
-    "how_to_add": string,
-    "learning_todo": string
+    "why_it_matters": "The term appears in the supplied job description.",
+    "how_to_add": "Only add it if it reflects real experience."
   }],
-  "experience_gaps": [{
-    "required": string,
-    "candidate_has": string|null,
-    "gap_severity": "blocking"|"significant"|"minor",
-    "bridge_suggestion": string
-  }],
-  "bullet_rewrites": [{
-    "original": string,
-    "improved": string,
-    "reason": string
-  }],
-  "hidden_strengths": [string],
-  "positioning_angle": string,
-  "interview_landmines": [string],
-  "talking_points": [string],
-  "competitor_benchmark": {
-    "how_you_compare": string,
-    "your_edge": string,
-    "their_likely_edge": string
-  },
-  "alchemist_insight": string
+  "bullet_rewrites": [{"source_quote": string, "improved": string}]
 }
 """
 
@@ -51,10 +28,13 @@ PARSED RESUME:
 JOB DESCRIPTION:
 {job_description}
 
-INDUSTRY CONTEXT FROM RAG:
+INDUSTRY LABEL (context only):
 {rag_context}
 
-Perform deep gap analysis. Provide 4-6 bullet_rewrites for the weakest bullets. Be specific about why each missing keyword matters for THIS exact role.
+Compare only facts explicitly present in the resume with requirements explicitly present
+in the job description. Do not infer qualifications, company practices, or experience.
+For each missing skill, explain that the JD requests it, without suggesting the candidate
+has it. Provide an exact source_quote with each rewrite and do not add skills or metrics.
 """
 
 class CriticAgent:

@@ -157,7 +157,8 @@ export default function DashboardPage() {
                 d3.select(this).attr("r", 6).attr("fill", "#C9A84C");
                 const [mx, my] = d3.pointer(event, chartRef.current);
                 tooltip.transition().duration(200).style("opacity", 1);
-                tooltip.html(`<strong>${d.score}% JD match estimate</strong><br/><span class="text-[var(--text-muted)]">${d.date}</span><br/><span class="text-xs truncate max-w-[150px] inline-block">${d.target}</span>`)
+                tooltip.text(`${d.score}% JD match estimate\n${d.date}\n${d.target}`)
+                    .style("white-space", "pre-line")
                     .style("left", (mx) + "px")
                     .style("top", (my) + "px");
             })

@@ -41,6 +41,7 @@ export default function NewAnalysisWizard() {
         e.preventDefault();
         setIsHovering(false);
         if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+            setResumeText("");
             setFile(e.dataTransfer.files[0]);
         }
     };
@@ -130,7 +131,7 @@ export default function NewAnalysisWizard() {
                                 <p className="text-sm mt-1">or click to browse files</p>
                             </div>
                         )}
-                        <input type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-[0]" onChange={(e) => e.target.files && setFile(e.target.files[0])} />
+                        <input type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" className="absolute inset-0 w-full h-full opacity-0 cursor-pointer text-[0]" onChange={(e) => { if (e.target.files?.[0]) { setResumeText(""); setFile(e.target.files[0]); } }} />
                     </div>
 
                     <div className="flex items-center gap-4 my-8">
@@ -141,11 +142,14 @@ export default function NewAnalysisWizard() {
 
                     <textarea
                         value={resumeText}
-                        onChange={(e) => setResumeText(e.target.value)}
+                        onChange={(e) => {
+                            setFile(null);
+                            setResumeText(e.target.value);
+                        }}
                         placeholder="Paste your resume text here as an alternative..."
                         className="w-full h-40 bg-[var(--panel)] border border-[var(--graphite)] rounded-[12px] p-4 text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:border-[var(--gold)] focus:ring-1 focus:ring-[var(--gold)] outline-none transition-all"
                     />
-                    <p className="mt-1 text-xs text-[var(--text-muted)]">Used only for the job-description match estimate.</p>
+                    <p className="mt-1 text-xs text-[var(--text-muted)]">Used for analysis, evidence-checked tailoring, and the JD match estimate.</p>
 
                     <div className="flex justify-end pt-4">
                         <GoldButton
@@ -185,7 +189,7 @@ export default function NewAnalysisWizard() {
                             />
                         </div>
                         <div>
-                            <label className="block text-sm text-[var(--text-muted)] mb-1 font-bold">Custom Requirements <span className="opacity-50 italic font-normal">(Optional)</span></label>
+                            <label className="block text-sm text-[var(--text-muted)] mb-1 font-bold">Job Description or Requirements *</label>
                             <textarea
                                 value={jobReqs}
                                 onChange={(e) => setJobReqs(e.target.value)}
@@ -215,7 +219,7 @@ export default function NewAnalysisWizard() {
             {step === 3 && (
                 <div className="space-y-6 animate-in fade-in slide-in-from-right-8 duration-500">
                     <h2 className="text-2xl font-bold text-white mb-2">Select Industry Context</h2>
-                    <p className="text-[var(--text-muted)] mb-6">This sets the RAG context pipeline to benchmark against correct market expectations.</p>
+                    <p className="text-[var(--text-muted)] mb-6">This provides context for the analysis; it does not add facts to your resume.</p>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
                         {INDUSTRIES.map((ind) => (

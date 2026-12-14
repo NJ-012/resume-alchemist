@@ -2,17 +2,19 @@ import re
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, Field
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.auth import get_current_principal
 from db import crud
 from db.database import get_db
-from db.models import Analysis, Resume
+from db.models import Analysis, Resume, Task
 from schemas import AnalysisResponse, MissingSkill
 from services.matching import calculate_jd_match
-from tasks.celery_tasks import run_analysis_task
+from core.config import settings
+from tasks.analysis import run_analysis_background
 
 router = APIRouter()
 
@@ -51,9 +53,15 @@ async def _owned_analysis(
 @router.post("/api/analyze")
 async def start_analysis(
     req: AnalyzeRequest,
+    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     principal: dict = Depends(get_current_principal),
 ):
+    if not settings.GEMINI_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="AI tailoring is unavailable because GEMINI_API_KEY is not configured.",
+        )
     try:
         resume_uuid = uuid.UUID(req.resume_id)
     except ValueError as exc:
@@ -64,11 +72,7 @@ async def start_analysis(
         raise HTTPException(status_code=404, detail="Resume not found")
 
     analysis_id = uuid.uuid4()
-    job_description = (
-        f"Role: {req.target_role}\n"
-        + (f"Company: {req.target_company}\n" if req.target_company else "")
-        + f"Requirements:\n{req.job_description_reqs}"
-    )
+    job_description = req.job_description_reqs
     await crud.create_analysis(
         db,
         {
@@ -83,17 +87,50 @@ async def start_analysis(
             "progress": 0,
         },
     )
-    try:
-        task = run_analysis_task.delay(str(analysis_id))
-    except Exception as exc:
-        await crud.update_analysis(
-            db,
-            analysis_id,
-            {"status": "error", "error_message": "Could not dispatch analysis worker"},
+    background_tasks.add_task(run_analysis_background, str(analysis_id))
+    return {"analysis_id": str(analysis_id), "job_id": str(analysis_id), "status": "queued"}
+
+
+@router.post("/api/analyze/{analysis_id}/retry")
+async def retry_analysis(
+    analysis_id: str,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    principal: dict = Depends(get_current_principal),
+):
+    if not settings.GEMINI_API_KEY:
+        raise HTTPException(
+            status_code=503,
+            detail="AI tailoring is unavailable because GEMINI_API_KEY is not configured.",
         )
-        raise HTTPException(status_code=503, detail="Analysis worker is unavailable") from exc
-    await crud.update_analysis(db, analysis_id, {"celery_task_id": task.id})
-    return {"analysis_id": str(analysis_id), "job_id": task.id, "status": "queued"}
+    analysis = await _owned_analysis(db, analysis_id, principal)
+    if analysis.status != "error":
+        raise HTTPException(status_code=409, detail="Only failed analyses can be retried.")
+    if await db.get(Resume, analysis.resume_id) is None:
+        raise HTTPException(status_code=404, detail="Resume not found")
+
+    await db.execute(delete(Task).where(Task.analysis_id == analysis.id))
+    await crud.update_analysis(
+        db,
+        analysis_id,
+        {
+            "status": "queued",
+            "progress": 0,
+            "error_message": None,
+            "agent_a_output": None,
+            "agent_scout_output": None,
+            "agent_critic_output": None,
+            "agent_mentor_output": None,
+            "agent_alchemist_output": None,
+            "resume_preview": None,
+            "match_score": None,
+            "ats_score": None,
+            "keyword_score": None,
+            "overall_score": None,
+        },
+    )
+    background_tasks.add_task(run_analysis_background, analysis_id)
+    return {"analysis_id": analysis_id, "status": "queued"}
 
 
 @router.get("/api/analyze/{analysis_id}/status")

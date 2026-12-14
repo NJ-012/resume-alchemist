@@ -1,8 +1,8 @@
 "use client";
-import React from "react";
+import React, { useEffect } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { ClerkUserMenu } from "@/providers/AuthProvider";
+import { usePathname, useRouter } from "next/navigation";
+import { AppUserMenu, useAuth } from "@/providers/AuthProvider";
 
 const NAV_ITEMS = [
     { label: "Dashboard", href: "/app", icon: "📊" },
@@ -14,6 +14,20 @@ const NAV_ITEMS = [
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
+    const router = useRouter();
+    const { user, isLoaded } = useAuth();
+
+    useEffect(() => {
+        if (isLoaded && !user) router.replace(`/sign-in?next=${encodeURIComponent(pathname)}`);
+    }, [isLoaded, pathname, router, user]);
+
+    if (!isLoaded || !user) {
+        return (
+            <div className="flex min-h-screen items-center justify-center bg-[var(--obsidian)] p-6 text-center text-[var(--text-muted)]">
+                {isLoaded ? "Redirecting to sign in..." : "Loading account..."}
+            </div>
+        );
+    }
 
     return (
         <div className="flex h-screen w-full bg-[var(--obsidian)] text-[var(--text-primary)]">
@@ -48,7 +62,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                 </nav>
 
                 <div className="p-6 border-t border-[var(--graphite)]">
-                    <ClerkUserMenu />
+                    <AppUserMenu />
                 </div>
             </aside>
 

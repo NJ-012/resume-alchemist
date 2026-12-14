@@ -64,19 +64,26 @@ def build_factual_preview(raw_text: str, critic_output: dict, alchemist_output: 
 
     missing_skills = critic_output.get("missing_critical", [])
     unsupported_skills = []
+    seen_unsupported = set()
     for item in missing_skills if isinstance(missing_skills, list) else []:
         if not isinstance(item, dict):
             continue
         keyword = item.get("keyword")
         if isinstance(keyword, str) and keyword.strip() and not _contains_phrase(raw_text, keyword):
-            unsupported_skills.append(keyword.strip())
+            normalized = _normalize(keyword)
+            if normalized not in seen_unsupported:
+                unsupported_skills.append(keyword.strip())
+                seen_unsupported.add(normalized)
     model_unsupported = alchemist_output.get("unsupported_skills", [])
     for skill in model_unsupported if isinstance(model_unsupported, list) else []:
         if isinstance(skill, str) and skill.strip() and not _contains_phrase(raw_text, skill):
-            unsupported_skills.append(skill.strip())
+            normalized = _normalize(skill)
+            if normalized not in seen_unsupported:
+                unsupported_skills.append(skill.strip())
+                seen_unsupported.add(normalized)
 
     return {
         "full_text": preview.strip(),
-        "unsupported_skills": list(dict.fromkeys(unsupported_skills)),
+        "unsupported_skills": unsupported_skills,
         "changes_applied": applied_rewrites,
     }

@@ -1,64 +1,67 @@
 # Resume Alchemist
 
-Resume Alchemist compares a resume with a supplied job description and presents a conservative, evidence-backed preview. Scores are **JD match estimates**, not ATS measurements or hiring predictions. A public synthetic demo uses fictional content and does not call Gemini or require a visitor API key.
+Resume Alchemist accepts PDF, DOCX, or pasted resume text, compares it with a job description, and produces an evidence-checked rewrite preview. JD scores are exact-token estimates, not ATS measurements or hiring predictions. The public `/demo` uses fictional content; the private workflow requires an account, and AI analysis requires a server-side Gemini key.
 
 ## Local development
 
-Use Node.js 20.9 or newer for frontend development (the frontend container uses Node 22).
+1. Copy `.env.example` to `.env` for Docker Compose. Set `APP_SECRET_KEY` to a unique random value; never commit `.env`. For direct frontend development, put `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_DEMO_MODE` in `frontend/.env.local`.
+2. From `backend/`, run `python -m pip install -r requirements.txt` and `alembic upgrade head`.
+3. From `frontend/`, run `npm ci`.
+4. From the repository root, run `docker compose up --build`, or run the API with `uvicorn main:app --host 0.0.0.0 --port 8000` from `backend/` and the frontend with `npm run dev` from `frontend/`.
+5. Open `http://localhost:3000`. `/demo` and live Lab scoring work without Gemini. Register an account to upload, save analyses, manage tasks, and export a resume. Set `GEMINI_API_KEY` for AI analysis.
 
-1. Install Docker Desktop and copy `.env.example` to `.env`.
-2. Configure Clerk's `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_JWKS_URL`, and `CLERK_ISSUER` for authenticated app routes. Live analysis also requires a server-side `GEMINI_API_KEY`; do not put that value in a `NEXT_PUBLIC_*` variable.
-3. Run `docker compose up --build`. The API container runs `alembic upgrade head` before starting FastAPI. The worker starts after the API health check; PostgreSQL and Redis have health checks.
-4. Open `http://localhost:3000`. The synthetic demo is available at `/demo`; sign-in is required for uploading, analyzing, and managing saved resumes.
-5. To populate optional ChromaDB market context once, run `docker compose exec worker python rag/seed_data.py`. The worker mounts a persistent local Chroma volume.
+The database stores resume text and analysis results locally in SQLite. Uploads are parsed in memory; original files are not retained. Resume text and job descriptions are sent to Gemini only when the user starts AI analysis. Account passwords are stored as salted PBKDF2 hashes. Sessions expire after 12 hours. Deleting a resume also removes its associated analyses and tasks.
 
-Uploads accept PDF, DOCX, or pasted text, up to 5 MiB. The source file is parsed in memory rather than saved to temporary disk. Extracted text and derived analysis are stored in PostgreSQL until the owner deletes the resume; deletion also removes analyses and tasks derived from it. Live processing sends extracted resume content and the supplied job description to Gemini, so configure retention and provider use accordingly.
+## Production deployment: keep the current Vercel URL
 
-## Environment
+Use one Render Docker Web Service for the API, a persistent Render disk for SQLite, and the existing Vercel project for the frontend. The service is intentionally single-instance: SQLite and in-process background jobs do not support multiple API replicas. There is no PostgreSQL, Redis, Celery worker, Clerk account, or ChromaDB service to configure.
 
-See `.env.example`. Key variables:
+### Render API Web Service
 
-| Variable | Used by | Purpose |
-|---|---|---|
-| `DATABASE_URL` | API and worker | PostgreSQL URL using `postgresql+asyncpg://` |
-| `REDIS_URL` | API and worker | Celery broker/result backend |
-| `GEMINI_API_KEY` | worker | Server-side key for live Gemini analysis; optional for the synthetic demo |
-| `CLERK_JWKS_URL`, `CLERK_ISSUER` | API | Verify Clerk session JWT signatures and issuer |
-| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | frontend | Clerk sign-in and identity |
-| `CLERK_SECRET_KEY` | frontend server | Clerk middleware verification |
-| `NEXT_PUBLIC_API_URL` | frontend build | Public API origin; set to the deployed API origin outside local development |
-| `DEMO_MODE` | API | When `true`, only health and synthetic demo routes are mounted; no database, Redis, Clerk, or Gemini needed |
-| `NEXT_PUBLIC_DEMO_MODE` | frontend build | When `true`, redirects private app routes to `/demo` |
-| `CORS_ORIGINS` | API | Comma-separated allowed browser origins |
-
-## Demo-only deployment (Render + Vercel)
-
-This deployment serves the fictional `/demo` page and `/api/demo` API only. It does not enable uploads, private API routes, Clerk, Gemini, PostgreSQL, Redis, or a worker.
-
-**Render API Web Service**
-
-| Setting | Value |
+| Render setting | Value |
 |---|---|
 | Runtime | Docker |
 | Root Directory | `backend` |
-| Dockerfile Path | `./Dockerfile` (repository path: `backend/Dockerfile`) |
+| Dockerfile Path | `./Dockerfile` (repository path `backend/Dockerfile`) |
 | Health Check Path | `/health` |
-| Environment | `DEMO_MODE=true`; `CORS_ORIGINS=https://<your-vercel-domain>` |
-| Leave unset on Render and Vercel | `DATABASE_URL`, `REDIS_URL`, `GEMINI_API_KEY`, `CLERK_JWKS_URL`, `CLERK_ISSUER`, `CLERK_SECRET_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` |
+| Disk mount path | `/var/data` (required; retain the database across deploys) |
+| Instance count | 1 |
 
-Render supplies `PORT`; the Docker command binds Uvicorn to `0.0.0.0:$PORT` and skips migrations in demo mode.
+Set these Render environment variables:
 
-**Vercel frontend**
-
-| Setting | Value |
+| Name | Value |
 |---|---|
-| Framework Preset | Next.js |
-| Root Directory | `frontend` |
-| `NEXT_PUBLIC_API_URL` | `https://<your-render-service>.onrender.com` |
-| `NEXT_PUBLIC_DEMO_MODE` | `true` |
+| `DATABASE_URL` | `sqlite+aiosqlite:////var/data/resume_alchemist.db` |
+| `APP_SECRET_KEY` | A private random secret generated for this deployment |
+| `GEMINI_API_KEY` | A server-side Google AI Studio API key; required only for AI analysis |
+| `GEMINI_MODEL` | `gemini-3.8-flash` (optional; this is the application default) |
+| `CORS_ORIGINS` | `https://resume-alchemist-gules.vercel.app` |
+| `DEMO_MODE` | `false` |
 
-Set these variables for Production (and Preview only if you intend to publish preview demos). Use the Vercel domain in Render's `CORS_ORIGINS`; add any custom domain origins there as a comma-separated list. `NEXT_PUBLIC_API_URL` is consumed by the existing demo page through `apiFetch`. Keep all credentials out of Git; this demo deployment needs no secrets. Do not configure production analysis until Clerk, database, Redis, Gemini, and worker services are deliberately provisioned.
+Render provides `PORT`; do not set it manually. The Docker entrypoint applies Alembic migrations and binds Uvicorn to `0.0.0.0:$PORT`. If `GEMINI_API_KEY` is unset, the API still starts and accounts, uploads, deterministic matching, history, tasks, market samples, and PDF export remain available; analysis requests return a clear 503 instead of fabricated output.
 
-The backend Dockerfile installs the Linux native libraries required by WeasyPrint for the private export path. The public sample PDF uses ReportLab and does not depend on those libraries.
+### Vercel frontend
 
-Run frontend checks from `frontend/` with `npm ci`, `npm run lint`, `npm run typecheck`, and `npm run build`. Run backend tests from the repository root with `python -m unittest discover -s backend/tests`.
+Keep the existing project and domain `https://resume-alchemist-gules.vercel.app/`. Set the Vercel **Root Directory** to `frontend` and configure:
+
+| Name | Value |
+|---|---|
+| `NEXT_PUBLIC_API_URL` | `https://resume-alchemist-api.onrender.com` |
+| `NEXT_PUBLIC_DEMO_MODE` | `false` |
+
+Set the variables for Production, and for Preview only if you intend preview deployments to use the production API. `CORS_ORIGINS` is configured on Render (not Vercel); add any Vercel preview/custom-domain origins there as a comma-separated list. `NEXT_PUBLIC_API_URL` must be set at build time because it is compiled into the Next.js frontend.
+
+Do not set or expose `APP_SECRET_KEY` or `GEMINI_API_KEY` on Vercel. No Clerk, PostgreSQL, Redis, or worker credentials are used.
+
+### Operational notes
+
+- The public `/demo` and `/api/demo` remain available in full-app mode. `DEMO_MODE=true` is an optional API-only demo setting that disables private API routes.
+- Market Pulse values are explicitly labeled illustrative samples, not current hiring statistics or salary data.
+- Analysis jobs run as FastAPI background tasks in the API process. On startup, interrupted queued/running jobs are marked as errors and can be retried from their result page. If sustained job volume or multi-instance scaling is needed, move jobs to a durable managed queue before scaling.
+- Keep the Render disk persistent and back it up. Do not use an ephemeral filesystem for resume data.
+
+## Checks
+
+Run frontend checks from `frontend/`: `npm run lint`, `npm run typecheck`, `npm run build`, and `npm audit`.
+
+Run backend tests from the repository root: `python -m unittest discover -s backend/tests`. Apply schema migrations from `backend/` with `alembic upgrade head`.

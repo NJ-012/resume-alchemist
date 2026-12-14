@@ -159,13 +159,13 @@ export default function MarketPulsePage() {
             </div>
 
             <Card color="var(--gold)" className="p-6">
-                <h3 className="font-display font-bold text-xl mb-2">Gap Summary</h3>
-                <p className="text-sm text-[var(--text-muted)]">No resume-specific coverage is available on this sample market page.</p>
+                <h3 className="font-display font-bold text-xl mb-2">About this sample</h3>
+                <p className="text-sm text-[var(--text-muted)]">These illustrative values are not measured from current job postings or salary surveys.</p>
             </Card>
 
-            {/* Salary Signal Cards */}
+            {/* Clearly labeled illustrative values, not salary signals. */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                {marketData.salary_signals.map((sig: any, idx: number) => (
+                {marketData.sample_signals.map((sig: any, idx: number) => (
                     <Card key={idx} className="border-t-[3px] border-t-purple-500">
                         <h4 className="font-bold text-white mb-1">{sig.title}</h4>
                         <p className="text-sm text-[var(--text-muted)]">{sig.desc}</p>
