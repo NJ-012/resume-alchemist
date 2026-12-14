@@ -30,7 +30,7 @@ class PipelineSmokeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(score["jd_match_estimate"], 75)
         self.assertEqual(score["matched_keyword_count"], 3)
         self.assertEqual(score["keywords_checked"], 4)
-        self.assertFalse(next(item for item in score["hot_keywords"] if item["keyword"] == "kubernetes")["present"])
+        self.assertFalse(next(item for item in score["hot_keywords"] if item["keyword"] == "Kubernetes")["present"])
 
     def test_empty_job_description_has_zero_match(self):
         score = calculate_jd_match("Python engineer", "")
@@ -40,13 +40,14 @@ class PipelineSmokeTests(unittest.IsolatedAsyncioTestCase):
     async def test_stubbed_flow_saves_only_source_backed_rewrites(self):
         raw_text = (
             "Jordan Lee\n"
+            "Python developer.\n"
             "Built a FastAPI service backed by PostgreSQL for internal users.\n"
             "Reduced report time by 20%.\n"
         )
         extracted = {"skills": {"technical": ["FastAPI", "PostgreSQL"], "soft": []}}
         critic_output = {
             "overall_score": 72,
-            "missing_critical": [{"keyword": "Kubernetes"}],
+            "missing_critical": [{"keyword": "fake model suggestion"}],
         }
         extractor = StubAgent(extracted)
         scout = StubAgent({"visible_requirements": {"hard_skills": ["Python"]}})
@@ -78,7 +79,7 @@ class PipelineSmokeTests(unittest.IsolatedAsyncioTestCase):
 
         result = await run_agent_pipeline(
             raw_text,
-            "Role: Backend Engineer\nRequirements: Python, Kubernetes",
+            "Target role: API Developer\nRequirements:\nPython Kubernetes",
             "software",
             lambda resume: "context",
             extractor,
@@ -87,9 +88,15 @@ class PipelineSmokeTests(unittest.IsolatedAsyncioTestCase):
             mentor,
             alchemist,
             on_progress,
+            match_job_description="Python Kubernetes",
         )
 
-        self.assertEqual(result["jd_match_estimate"], 72)
+        self.assertEqual(result["jd_match_estimate"], 50)
+        self.assertEqual(result["agent_critic_output"]["matched_keywords"], ["Python"])
+        self.assertEqual(
+            [item["keyword"] for item in result["agent_critic_output"]["missing_critical"]],
+            ["Kubernetes"],
+        )
         self.assertEqual(result["resume_preview"]["changes_applied"], 1)
         self.assertIn("Built FastAPI service backed by PostgreSQL", result["resume_preview"]["full_text"])
         self.assertIn("Reduced report time by 20%.", result["resume_preview"]["full_text"])

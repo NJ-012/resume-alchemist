@@ -1,16 +1,9 @@
 from agents.provider import create_model, parse_model_json
 
 SYSTEM_PROMPT = """
-You are Agent 1 (The Scout) of the Resume Alchemist's Gap Analysis engine. 
-Your mission: Extract "Invisible Requirements" from Job Descriptions + simulate Company DNA research.
-
-For target companies:
-- KPMG: Azure, Agile/Scrum, SOX compliance, Big4 consulting frameworks
-- Google: System Design, LeetCode Hard, ML/Cloud infra 
-- Microsoft: Azure certifications, GitHub contributions, enterprise patterns
-- Default: Industry standard + 20% premium skills
-
-Return ONLY valid JSON with company-specific intel.
+You identify only requirements explicitly stated in the supplied job description.
+Do not research or infer company practices, hidden prerequisites, experience, or
+skills that are not stated in the provided text. Return valid JSON only.
 
 JSON schema:
 {
@@ -22,27 +15,25 @@ JSON schema:
     "tech_stack": [string]
   },
   "invisible_requirements": {
-    "company_dna": string,
-    "culture_keywords": [string],
-    "assessment_rigor": "low"|"medium"|"high",
-    "hidden_prereqs": [string]  // e.g., "3+ yrs Kubernetes", "STAR behavioral mastery"
+    "company_dna": "Not assessed from supplied text",
+    "culture_keywords": [],
+    "assessment_rigor": "not assessed",
+    "hidden_prereqs": []
   },
   "success_predictors": [string]
 }
 """
 
 USER_PROMPT_TEMPLATE = """
-COMPANY INTELLIGENCE MISSION:
+JOB DESCRIPTION REQUIREMENTS:
 
 JOB DESCRIPTION: 
 {job_description}
 
-INDUSTRY: {industry}
+INDUSTRY LABEL: {industry}
 
-TARGET ROLE: {role}
-
-Research the company's hiring DNA. What do they REALLY want? Extract explicit + implicit reqs.
-Infer from JD patterns. Prioritize skills that appear 2+ times.
+Extract explicit skills, qualifications, and responsibilities only. Do not invent
+requirements or claim external company research.
 """
 
 class ScoutAgent:
@@ -50,25 +41,7 @@ class ScoutAgent:
         self.model = create_model(SYSTEM_PROMPT)
 
     async def run(self, job_description: str, industry: str, company: str = "Generic") -> dict:
-        # Extract role from JD heuristically
-        role_patterns = {
-            "web developer": "Web Dev",
-            "data scientist": "Data Scientist", 
-            "software engineer": "SWE",
-            "consultant": "Consultant"
-        }
-        role = "Software Engineer"  # default
-        for pattern, name in role_patterns.items():
-            if pattern in job_description.lower():
-                role = name
-                break
-        
-        prompt = USER_PROMPT_TEMPLATE.format(
-            job_description=job_description,
-            industry=industry,
-            role=role,
-            company=company
-        )
+        prompt = USER_PROMPT_TEMPLATE.format(job_description=job_description, industry=industry)
         
         response = await self.model.generate_content_async(prompt)
         return parse_model_json(response.text)

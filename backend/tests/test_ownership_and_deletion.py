@@ -1,4 +1,3 @@
-import asyncio
 import sys
 import unittest
 import uuid
@@ -11,8 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi import HTTPException
 from routers.analyze import get_analysis_status
 from routers.upload import delete_resume
-from tasks.celery_tasks import run_analysis_task
-from celery.exceptions import Retry
+from tasks.analysis import run_analysis_background
 
 
 class FakeDatabase:
@@ -35,16 +33,24 @@ class FakeDatabase:
 
 
 class OwnershipAndDeletionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_worker_failure_is_retried_and_not_reported_as_success(self):
+    async def test_background_failure_is_saved_as_an_error(self):
+        db = SimpleNamespace()
+        session_context = AsyncMock()
+        session_context.__aenter__.return_value = db
         with (
-            patch("tasks.celery_tasks.process_analysis", new=AsyncMock(side_effect=RuntimeError("stub failure"))),
-            patch("tasks.celery_tasks.set_failure_status", new=AsyncMock()) as update_status,
-            patch("tasks.celery_tasks.run_analysis_task.retry", side_effect=Retry()) as retry,
+            patch("tasks.analysis.process_analysis", new=AsyncMock(side_effect=RuntimeError("stub failure"))),
+            patch("tasks.analysis.async_session", return_value=session_context),
+            patch("tasks.analysis.crud.update_analysis", new=AsyncMock()) as update_status,
         ):
-            with self.assertRaises(Retry):
-                await asyncio.to_thread(run_analysis_task.run, "synthetic-analysis")
-        retry.assert_called_once()
-        update_status.assert_awaited_once_with("synthetic-analysis", "queued")
+            await run_analysis_background("synthetic-analysis")
+        update_status.assert_awaited_once_with(
+            db,
+            "synthetic-analysis",
+            {
+                "status": "error",
+                "error_message": "AI analysis failed. Check Gemini configuration and try again.",
+            },
+        )
 
     async def test_analysis_is_not_visible_to_another_clerk_user(self):
         other_user_id = uuid.uuid4()

@@ -6,20 +6,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ScoreRing } from "@/components/ui/ScoreRing";
 import { useAuth } from "@/providers/AuthProvider";
 import { apiFetch, errorMessage } from "@/lib/api";
-
-interface HotKeyword {
-    keyword: string;
-    present: boolean;
-    importance?: string;
-}
-
-interface ScoreResponse {
-    jd_match_estimate: number;
-    matched_keyword_count: number;
-    keywords_checked: number;
-    hot_keywords: HotKeyword[];
-    method: string;
-}
+import { calculateJdMatch, type HotKeyword, type ScoreResponse } from "@/lib/matching";
 
 function applyKeywordHighlights(text: string, keywords: HotKeyword[]): string {
     if (!keywords.length) return escapeHtml(text);
@@ -45,15 +32,6 @@ function getPlainText(html: string): string {
     return div.textContent || div.innerText || "";
 }
 
-function useDebounce<T>(value: T, delay: number): T {
-    const [debouncedValue, setDebouncedValue] = useState<T>(value);
-    useEffect(() => {
-        const handler = setTimeout(() => setDebouncedValue(value), delay);
-        return () => clearTimeout(handler);
-    }, [value, delay]);
-    return debouncedValue;
-}
-
 function LabContent() {
     const searchParams = useSearchParams();
     const analysisId = searchParams.get("analysis_id");
@@ -63,7 +41,6 @@ function LabContent() {
     const [jobDescriptionExpanded, setJobDescriptionExpanded] = useState(false);
     const [resumeHtml, setResumeHtml] = useState("");
     const [originalResumeText, setOriginalResumeText] = useState("");
-    const [isScoring, setIsScoring] = useState(false);
     const [scoreData, setScoreData] = useState<ScoreResponse | null>(null);
     const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
     const [currentTime, setCurrentTime] = useState<number | null>(null);
@@ -88,8 +65,6 @@ function LabContent() {
     useEffect(() => {
         optimisticallyFoundRef.current = optimisticallyFound;
     }, [optimisticallyFound]);
-    const debouncedPlainText = useDebounce(plainText, 800);
-    const debouncedJd = useDebounce(jobDescription, 800);
 
     // Pre-populate from analysis_id
     useEffect(() => {
@@ -117,53 +92,26 @@ function LabContent() {
         fetchAnalysis();
     }, [analysisId, getToken]);
 
-    // Run scoring when resume or JD changes
+    // Score locally as the user types so the editor never waits on the API.
     useEffect(() => {
-        if (!debouncedPlainText.trim() && !debouncedJd.trim()) return;
+        const data = calculateJdMatch(plainText, jobDescription);
+        if (prevScoreRef.current !== null) setScoreDelta(data.jd_match_estimate - prevScoreRef.current);
+        prevScoreRef.current = data.jd_match_estimate;
+        setScoreData(data);
+        setScoreError("");
+        const updatedAt = new Date();
+        setLastUpdated(updatedAt);
+        setCurrentTime(updatedAt.getTime());
 
-        const runScore = async () => {
-            setIsScoring(true);
-            try {
-                const token = await getToken();
-                const res = await apiFetch("/api/lab/score", token, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        resume_text: debouncedPlainText,
-                        job_description: debouncedJd || " ",
-                    }),
-                });
-                if (!res.ok) throw new Error(await errorMessage(res));
-                const data: ScoreResponse = await res.json();
-
-                if (prevScoreRef.current !== null) setScoreDelta(data.jd_match_estimate - prevScoreRef.current);
-                prevScoreRef.current = data.jd_match_estimate;
-
-                setScoreData(data);
-                setScoreError("");
-                const updatedAt = new Date();
-                setLastUpdated(updatedAt);
-                setCurrentTime(updatedAt.getTime());
-
-                // Apply highlights in editor
-                const opt = optimisticallyFoundRef.current;
-                const keywordsWithOptimistic = (data.hot_keywords || []).map((k) => ({
-                    ...k,
-                    present: k.present || opt.has(k.keyword.toLowerCase()),
-                }));
-                const highlighted = applyKeywordHighlights(debouncedPlainText, keywordsWithOptimistic);
-                if (editorRef.current && getPlainText(editorRef.current.innerHTML) === debouncedPlainText) {
-                    editorRef.current.innerHTML = highlighted;
-                }
-            } catch (scoreFailure) {
-                setScoreError(scoreFailure instanceof Error ? scoreFailure.message : "JD match estimate failed.");
-            } finally {
-                setIsScoring(false);
-            }
-        };
-
-        runScore();
-    }, [debouncedPlainText, debouncedJd, getToken]);
+        const keywordsWithOptimistic = data.hot_keywords.map((keyword) => ({
+            ...keyword,
+            present: keyword.present || optimisticallyFoundRef.current.has(keyword.keyword.toLowerCase()),
+        }));
+        const highlighted = applyKeywordHighlights(plainText, keywordsWithOptimistic);
+        if (editorRef.current && getPlainText(editorRef.current.innerHTML) === plainText) {
+            editorRef.current.innerHTML = highlighted;
+        }
+    }, [plainText, jobDescription]);
 
     useEffect(() => {
         if (!lastUpdated) return;
@@ -295,11 +243,6 @@ function LabContent() {
                         </span>
                     </div>
                     <div className="relative flex-1 min-h-0 p-4">
-                        {isScoring && (
-                            <div className="absolute top-4 right-6 z-10 px-3 py-1 rounded-full bg-[var(--gold)]/20 text-[var(--gold)] text-xs font-mono border border-[var(--gold)]/40">
-                                Scoring...
-                            </div>
-                        )}
                         <div
                             ref={editorRef}
                             contentEditable

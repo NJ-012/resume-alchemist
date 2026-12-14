@@ -30,6 +30,8 @@ export default function ChecklistPage() {
     const [error, setError] = useState("");
     const [actionError, setActionError] = useState("");
     const [isDeleting, setIsDeleting] = useState(false);
+    const [isRetrying, setIsRetrying] = useState(false);
+    const [retryCount, setRetryCount] = useState(0);
 
     useEffect(() => {
         let cancelled = false;
@@ -76,7 +78,23 @@ export default function ChecklistPage() {
             cancelled = true;
             if (timer) clearTimeout(timer);
         };
-    }, [analysisId, getToken]);
+    }, [analysisId, getToken, retryCount]);
+
+    const retryAnalysis = async () => {
+        setIsRetrying(true);
+        setError("");
+        try {
+            const token = await getToken();
+            const response = await apiFetch(`/api/analyze/${analysisId}/retry`, token, { method: "POST" });
+            if (!response.ok) throw new Error(await errorMessage(response));
+            setStatus("queued");
+            setRetryCount((count) => count + 1);
+        } catch (retryError) {
+            setError(retryError instanceof Error ? retryError.message : "Could not retry analysis.");
+        } finally {
+            setIsRetrying(false);
+        }
+    };
 
     const downloadPdf = async (format: "ats" | "human") => {
         setActionError("");
@@ -129,6 +147,13 @@ export default function ChecklistPage() {
             <div className="mx-auto max-w-4xl p-8 text-center">
                 <h2 className="mb-4 text-2xl text-red-400">Analysis failed</h2>
                 <p role="alert" className="mb-6 text-[var(--text-muted)]">{error}</p>
+                <button
+                    onClick={() => void retryAnalysis()}
+                    disabled={isRetrying}
+                    className="mr-4 rounded-lg border border-[var(--gold)] px-4 py-2 text-[var(--gold)] disabled:opacity-50"
+                >
+                    {isRetrying ? "Retrying…" : "Retry analysis"}
+                </button>
                 <button onClick={() => router.push("/app")} className="text-[var(--gold)] hover:underline">Return to dashboard</button>
             </div>
         );

@@ -39,20 +39,3 @@ async def export_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="resume-{req.format}.pdf"'},
     )
-
-
-@router.get("/api/market/{industry}")
-async def get_market_data(industry: str):
-    return {
-        "trending_keywords": [
-            {"name": "React", "freq": 85},
-            {"name": "Python", "freq": 75},
-            {"name": "Prompt Engineering", "freq": 45},
-        ],
-        "salary_signals": [
-            {"title": "React", "desc": "Illustrative frequency: 85%"},
-            {"title": "Python", "desc": "Illustrative frequency: 75%"},
-            {"title": "Prompt Engineering", "desc": "Illustrative frequency: 45%"},
-        ],
-        "data_notice": f"Illustrative seed values for {industry}; not live market data.",
-    }

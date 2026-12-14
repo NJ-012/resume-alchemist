@@ -17,7 +17,12 @@ export function apiFetch(
 
 export async function errorMessage(response: Response): Promise<string> {
     const payload = await response.json().catch(() => null);
-    return typeof payload?.detail === "string"
-        ? payload.detail
-        : `Request failed (${response.status})`;
+    if (typeof payload?.detail === "string") return payload.detail;
+    if (Array.isArray(payload?.detail)) {
+        const messages = payload.detail
+            .map((item: { msg?: unknown }) => item?.msg)
+            .filter((message: unknown): message is string => typeof message === "string");
+        if (messages.length) return messages.join("; ");
+    }
+    return `Request failed (${response.status})`;
 }
